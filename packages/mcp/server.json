@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.commerceforai/mcp",
   "title": "CommerceForAI",
-  "description": "Run a store on your own Stripe account: products, orders, shipping, returns, print-on-demand.",
+  "description": "E-commerce MCP server: products, orders, refunds, shipping labels, POD on your own Stripe account.",
   "version": "0.1.12",
   "websiteUrl": "https://commerceforai.com/docs/guides/agents",
   "remotes": [
