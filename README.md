@@ -4,6 +4,8 @@
 
 **Commerce for apps built by AI agents.** Products, inventory, Stripe checkout, orders, shipping, returns, subscriptions, gift cards, sales tax and print-on-demand, on top of the merchant's own Stripe account. One API key, and a test store with no sign-up.
 
+**E-commerce MCP server:** an AI agent can run the store too: add products, track orders, issue refunds and buy shipping labels, with refund and label limits the owner sets (over a limit, the owner is asked to approve). Add `https://api.commerceforai.com/mcp` in any MCP client that supports remote servers, then sign in and choose read-only or full access. Not for in-person (POS) sales.
+
 This repository holds the open-source client side of [CommerceForAI](https://commerceforai.com):
 
 | Package | What it is |
