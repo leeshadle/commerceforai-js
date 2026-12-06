@@ -9,11 +9,12 @@ Live demo: https://commerceforai-theme-utility.vercel.app · Theme page: https:/
 Stack: Next.js 16 (App Router) + Tailwind v4 + the `commerceforai` SDK. Checkout is Stripe Checkout via CommerceForAI.
 
 ```bash
-npx degit leeshadle/commerceforai-js/packages/sdk/templates/themes/utility my-store
+npx commerceforai@latest init --theme utility --dir my-store   # the theme + a free test store + API key in .env.local
 cd my-store && npm install
-npm run dev                # demo products, no key needed
-npx commerceforai init     # free test store + COMMERCEFORAI_API_KEY in .env.local: your products, real test checkout
+npm run dev
 ```
+
+Without a key (e.g. after copying this folder by hand) it runs on demo products; `npx commerceforai init` inside it adds a test store.
 
 ## Where things are
 
