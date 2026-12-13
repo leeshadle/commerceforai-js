@@ -116,7 +116,7 @@ Read only the page you need. Each is a short markdown file.
 ## Pricing
 
 Free for your first 100 orders each month. Then $20 a month per store. No transaction fees.
-- Test mode is always free. Free during the beta; the post-beta start date is announced at least 30 days ahead.
+- Test mode is always free; test orders never count toward the 100.
 - Per store, per calendar month (UTC). Several projects = several stores, each with its own 100 free orders.
 - A month with 100 paid orders or fewer costs $0. After the 100th, the $20 is collected from the next orders as a Stripe application fee (10% of each order's items until $20 is reached). No card on file, no plan to choose. A month that ends a few orders past 100 can pay a little less, never more. Check usage: GET /v1/store/usage.
 - Stripe's processing fees are billed by Stripe on the store's own account; we never mark them up.
