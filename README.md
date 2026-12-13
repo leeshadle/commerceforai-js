@@ -83,7 +83,7 @@ Payments run on the merchant's own Stripe account. Pricing: free in test mode an
 
 If CommerceForAI went away: payments run on the merchant's own Stripe account, so customers, payouts and card data stay theirs. `npx commerceforai export` saves everything else (products, orders, customers, returns, discounts, subscriptions, gift cards) as JSON in one command, and the client libraries are MIT licensed.
 
-Cost with no sales is $0 (Shopify starts with a monthly plan). Not a fit if you sell in person, need carrier-calculated shipping rates at checkout, or can't use Stripe. Status: public beta, hosted, with [live uptime](https://commerceforai.com/status). Full comparison: [commerceforai.com/docs/compare](https://commerceforai.com/docs/compare).
+Cost with no sales is $0 (Shopify starts with a monthly plan). Not a fit if you sell in person, need carrier-calculated shipping rates at checkout, or can't use Stripe. Status: hosted, with [live uptime](https://commerceforai.com/status). Full comparison: [commerceforai.com/docs/compare](https://commerceforai.com/docs/compare).
 
 ## For AI agents
 
