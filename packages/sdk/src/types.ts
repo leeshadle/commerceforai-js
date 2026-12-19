@@ -444,6 +444,21 @@ export interface ErrorResponse {
   [k: string]: unknown;
 }
 
+/** The store's own sending domain: customer emails come from it once verified. */
+export interface EmailDomain {
+  object: "email_domain";
+  domain: string | null;
+  /** not_set; awaiting_dns (publish the _sendforai TXT record); awaiting_records (publish DKIM and MAIL FROM); verified; failed. */
+  status: "not_set" | "awaiting_dns" | "awaiting_records" | "verified" | "failed";
+  /** e.g. "Your Store <orders@yourstore.com>" */
+  from?: string;
+  /** Every DNS record to publish, and whether it's been found yet. */
+  records?: { name: string; type: string; value: string; purpose: string; ready: boolean }[];
+  next: string;
+  checked_at?: string | null;
+  verified_at?: string | null;
+}
+
 export type ApprovalStatus = "pending" | "approved" | "failed" | "rejected" | "expired";
 
 /** A request over an API key's cap, saved for the store owner to approve. Once approved, CommerceForAI makes it and stores the result. */

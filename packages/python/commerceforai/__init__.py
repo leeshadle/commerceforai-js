@@ -331,6 +331,17 @@ class _Store(_Resource):
     def usage(self) -> dict:
         return self._c.request("GET", "/v1/store/usage")
 
+    def set_email_domain(self, domain: str, **params: Any) -> dict:
+        """Send customer emails from your own domain. Returns the DNS records to publish."""
+        return self._c.request("PUT", "/v1/store/email_domain", {"domain": domain, **params})
+
+    def email_domain(self) -> dict:
+        """Check the sending domain's DNS records again; returns its status and anything missing."""
+        return self._c.request("GET", "/v1/store/email_domain")
+
+    def remove_email_domain(self) -> dict:
+        return self._c.request("DELETE", "/v1/store/email_domain")
+
 
 class _Events(_Resource):
     def list(self, **query: Any) -> dict:

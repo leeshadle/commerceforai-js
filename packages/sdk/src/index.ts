@@ -1,5 +1,5 @@
 import type {
-  Collection, CollectionParams, Customer, CustomerDetail, Discount, DiscountParams, DraftOrder, DraftOrderParams, GiftCard, Approval, ApprovalStatus, OrderEdit, OrderEditParams, SalesReport, Subscription,
+  Collection, CollectionParams, Customer, CustomerDetail, Discount, DiscountParams, DraftOrder, DraftOrderParams, GiftCard, Approval, ApprovalStatus, EmailDomain, OrderEdit, OrderEditParams, SalesReport, Subscription,
   Checkout, CheckoutCreateParams, Dimensions, Email, ErrorResponse, Event, EventType, Label, List, Order, OrderStatus, Parcel,
   Product, ProductCreateParams, ProductUpdateParams, Result, Return, ShipFromAddress, ShippingRate, Store, StorefrontConfig,
   Variant, VariantInput, VariantUpdateParams, WebhookEndpoint,
@@ -737,6 +737,20 @@ class StoreResource extends Resource {
     return this.client.request<Store>("DELETE", "/v1/store/fulfillment", { query: { provider } });
   }
   /** Send customer emails (confirmation, shipped, refunded, return approved) from your domain via Resend. */
+  /**
+   * Send customer emails (receipts, shipping, invoices) from your own domain. Returns the DNS records to publish:
+   * first a `_sendforai` TXT record, then DKIM and MAIL FROM records. No email account or key needed.
+   */
+  setEmailDomain(params: { domain: string; /** The part before the @ (default "orders"). */ from?: string }) {
+    return this.client.request<EmailDomain>("PUT", "/v1/store/email_domain", { body: params });
+  }
+  /** Checks the DNS records again and returns the domain's status and anything still missing. */
+  emailDomain() {
+    return this.client.request<EmailDomain>("GET", "/v1/store/email_domain");
+  }
+  removeEmailDomain() {
+    return this.client.request<EmailDomain>("DELETE", "/v1/store/email_domain");
+  }
   configureEmails(params: { resend_api_key: string; from: string; reply_to?: string; events?: ("order.paid" | "order.fulfilled" | "order.refunded" | "return.approved")[] }) {
     return this.client.request<Store>("PUT", "/v1/store/emails", { body: params });
   }

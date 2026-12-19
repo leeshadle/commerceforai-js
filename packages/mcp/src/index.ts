@@ -24,7 +24,7 @@ export interface GuardrailConfig {
   allow: Set<string> | null;
 }
 
-export const VERSION = "0.1.12";
+export const VERSION = "0.1.13";
 
 const NO_KEY = "No API key: set COMMERCEFORAI_API_KEY in this MCP server's environment. For a free test store with a key and no sign-up, run `npx commerceforai init` (or POST https://api.commerceforai.com/sandbox/stores). Or connect to the hosted server instead: https://api.commerceforai.com/mcp (sign in with the store owner's account).";
 
@@ -37,7 +37,7 @@ export const TOOLSETS: Record<string, string[]> = {
   catalog: ["list_collections", "save_collection", "delete_collection", "upload_image", "copy_product_images", "import_from_shopify", "import_catalog"],
   print_on_demand: ["printify_catalog", "create_in_printify", "publish_in_printify", "submit_fulfillment", "import_catalog"],
   shipping: ["get_shipping_rates", "buy_shipping_label", "list_returns", "create_return", "approve_return", "reject_return", "receive_return"],
-  marketing: ["list_discounts", "save_discount", "delete_discount", "issue_gift_card", "list_gift_cards", "update_gift_card", "brand_emails", "send_test_emails", "chatgpt_channel", "update_chatgpt_channel", "check_product_feed"],
+  marketing: ["set_email_domain", "check_email_domain", "list_discounts", "save_discount", "delete_discount", "issue_gift_card", "list_gift_cards", "update_gift_card", "brand_emails", "send_test_emails", "chatgpt_channel", "update_chatgpt_channel", "check_product_feed"],
   insights: ["list_customers", "get_customer", "set_customer_tax_exempt", "sales_report", "sales_tax_status", "configure_sales_tax", "sales_by_state", "tax_orders"],
   sync: ["preview_store_sync", "apply_store_sync"],
   billing: ["edit_order", "save_draft_order", "send_invoice", "list_draft_orders", "list_subscriptions", "cancel_subscription"],
@@ -530,6 +530,16 @@ export function buildServer(commerce: Commerce, cfg: GuardrailConfig) {
     async ({ discount }) => out(await commerce.discounts.delete(discount)));
 
   // ---------- email branding ----------
+  tool("set_email_domain", {
+    description: "Send this store's customer emails (receipts, shipping updates, invoices) from its own domain, e.g. orders@yourstore.com. Returns the DNS records to publish: a _sendforai TXT record first, then DKIM and MAIL FROM records. Publish them (with a Vercel or Cloudflare DNS token you can do it yourself), then call check_email_domain.",
+    write: true,
+    input: { domain: z.string().describe("A domain the store owns, e.g. yourstore.com"), from: z.string().optional().describe("The part before the @ (default orders)") },
+  }, async (a) => out(await commerce.store.setEmailDomain(a)));
+  tool("check_email_domain", {
+    description: "The store's sending domain: status (awaiting_dns, awaiting_records, verified) and which DNS records are still missing. Checks them again.",
+    input: {},
+  }, async () => out(await commerce.store.emailDomain()));
+
   tool("brand_emails", {
     description: "Brand the customer emails (order confirmation, shipped, refund, return, cart reminder): an https logo URL, an accent hex color for buttons, and the address shown in the footer. Also sets team alerts: new_order (an email per sale) and low_stock_threshold (email when a variant's stock falls to it; null = off). Then use send_test_emails so the owner can see them.",
     write: true,
