@@ -269,6 +269,12 @@ export interface Store {
   currency: string;
   mode: "test" | "live";
   tax_enabled: boolean;
+  /** This test store's live version (null until Go live, or once it's deleted). */
+  live_store_id?: string | null;
+  /** The test store this live store came from (null if none, or once it's deleted). */
+  test_store_id?: string | null;
+  /** A test store can Go live on this server. Progress: store.goLiveStatus(). */
+  go_live_available?: boolean;
   default_success_url: string | null;
   default_cancel_url: string | null;
   stripe_webhook_url: string | null;

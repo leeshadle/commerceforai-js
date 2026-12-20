@@ -9,22 +9,32 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { shouldWait } from "./cli-options.js";
 
 const HELP = `Usage: npx commerceforai <command> [options]
 
 Commands:
   init       Create a free test-mode store and API key (no sign-up needed)
   claim      Open the page that makes you this test store's owner, in your browser
-  go-live    Open the page where the store owner connects Stripe for real orders
+  go-live    Copy this test store to a live store; the owner signs in and connects Stripe
+  status     Which store and mode this API key is for, and what's left before real orders
   export     Save all of this store's data (products, orders, customers, returns,
              discounts, subscriptions, gift cards...) as JSON files in a folder
   test-order Prove a purchase works, no browser: runs a real test-mode order
              (stock, order, events, webhooks) and prints what happened
 
 
-claim, go-live, test-order and export use COMMERCEFORAI_API_KEY (from the environment, .env.local or .env).
-Their links log someone in, so they open in the browser instead of being printed;
+claim, go-live, status, test-order and export use COMMERCEFORAI_API_KEY (from the environment, .env.local or .env).
+claim and go-live links log someone in, so they open in the browser instead of being printed;
 add --print to show the link (e.g. over SSH), and treat it like a password.
+
+Options for go-live:
+  --wait               Wait up to 20 minutes and print each step as the owner finishes it
+                       (Ctrl-C stops waiting; the link keeps working). This is the default
+                       only in an interactive terminal without --json; agents and scripts get
+                       the result right away and check progress with \`status\` instead.
+  --no-wait            Never wait, even in a terminal.
+  --json               Print { ok, opened, status, next_steps } (status: GET /v1/store/go_live)
 
 Options for init:
   --template nextjs    Also add a working storefront to this Next.js app (App Router):
@@ -61,7 +71,7 @@ function parse(argv: string[]) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "-h" || a === "--help") o.help = true;
-    else if (a === "--no-write" || a === "--force" || a === "--json" || a === "--print" || a === "--fulfill") o[a.slice(2)] = true;
+    else if (a === "--no-write" || a === "--no-wait" || a === "--wait" || a === "--force" || a === "--json" || a === "--print" || a === "--fulfill") o[a.slice(2)] = true;
     else if (a.startsWith("--")) {
       const [k, inline] = a.slice(2).split("=", 2) as [string, string | undefined];
       o[k] = inline ?? argv[++i] ?? "";
@@ -200,7 +210,8 @@ To manage this test store in the dashboard, the owner claims it:
   npx commerceforai claim     (opens their browser; the link logs them in, so it isn't printed)
 
 When it's ready for real orders: npx commerceforai go-live (opens the owner's browser).
-That one page signs them in, copies the store to live mode, and takes them to Connect Stripe.
+That one page signs them in, creates the live store and takes them to connect Stripe;
+then your site switches to the Live API key. npx commerceforai status shows what's left.
 `);
 }
 
@@ -303,12 +314,20 @@ Prove a purchase works (no browser): npx commerceforai test-order
 
 /** The API key from the environment or this project's env files. */
 function findKey(o: Record<string, string | boolean>) {
-  if (process.env.COMMERCEFORAI_API_KEY) return process.env.COMMERCEFORAI_API_KEY;
+  return findKeyWithSource(o)?.key ?? null;
+}
+
+/** The API key and where it came from (the environment, or an env file's path). */
+function findKeyWithSource(o: Record<string, string | boolean>): { key: string; source: string } | null {
+  if (process.env.COMMERCEFORAI_API_KEY) return { key: process.env.COMMERCEFORAI_API_KEY, source: "environment (COMMERCEFORAI_API_KEY)" };
   for (const f of [o["env-file"], ".env.local", ".env"].filter((x): x is string => typeof x === "string")) {
-    try { const m = readFileSync(resolve(f), "utf8").match(/^COMMERCEFORAI_API_KEY=["']?([^"'\s]+)/m); if (m) return m[1]; } catch {}
+    try { const m = readFileSync(resolve(f), "utf8").match(/^COMMERCEFORAI_API_KEY=["']?([^"'\s]+)/m); if (m) return { key: m[1]!, source: resolve(f) }; } catch {}
   }
   return null;
 }
+
+/** Never print a whole key: the prefix (cfa_test_ / cfa_live_) is enough to tell which store it's for. */
+const maskKey = (key: string) => `${key.slice(0, 9)}…`;
 
 /** Opens a URL in the default browser. Resolves false when there's no browser to open (SSH, CI, containers). */
 async function openBrowser(url: string): Promise<boolean> {
@@ -337,11 +356,116 @@ async function openOwnerLink(which: "claim" | "go-live", o: Record<string, strin
   }).catch((e) => fail(`Couldn't reach ${base}: ${e instanceof Error ? e.message : e}`));
   const body: any = await res!.json().catch(() => null);
   if (!res!.ok || !body?.url) return fail(body?.error?.message ?? `Request failed (HTTP ${res!.status})`);
-  const what = which === "claim" ? "the claim page (sign in there to become the store's owner)" : "the go-live page (the store owner connects Stripe there)";
+  const what = which === "claim" ? "the claim page (sign in there to become the store's owner)" : "the go-live page (the store owner signs in, presses Go live and connects Stripe there)";
   const opened = o.print ? false : await openBrowser(body.url);
-  if (o.json) { console.log(JSON.stringify({ ok: true, opened, ...(opened ? {} : { url: body.url }) })); return; }
-  if (opened) console.log(`✓ Opened ${what} in your browser. The link works once.`);
-  else console.log(`${o.print ? "" : "Couldn't open a browser here. "}Open this link in the store owner's browser. It logs them in, so don't share it:\n  ${body.url}`);
+  if (which === "claim") {
+    if (o.json) { console.log(JSON.stringify({ ok: true, opened, ...(opened ? {} : { url: body.url }) })); return; }
+    if (opened) console.log(`✓ Opened ${what} in your browser. The link works once.`);
+    else console.log(`${o.print ? "" : "Couldn't open a browser here. "}Open this link in the store owner's browser. It logs them in, so don't share it:\n  ${body.url}`);
+    return;
+  }
+
+  if (!o.json) {
+    if (opened) console.log(`✓ Opened ${what} in your browser. The link works once.`);
+    else console.log(`${o.print ? "" : "Couldn't open a browser here. "}Open this link in the store owner's browser. It logs them in, so don't share it:\n  ${body.url}`);
+  }
+  const status = shouldWait(o, !!process.stdout.isTTY) ? await waitForOwner(base, key, !o.json) : await goLiveStatus(base, key);
+  if (o.json) { console.log(JSON.stringify({ ok: true, opened, ...(opened ? {} : { url: body.url }), status, next_steps: GO_LIVE_NEXT })); return; }
+  console.log(`\n${GO_LIVE_NEXT}`);
+}
+
+const GO_LIVE_NEXT = "Next: check progress with `npx commerceforai status` (or go_live_status) until the owner has connected Stripe. If your site calls CommerceForAI: 1) In the Live store's dashboard (API key section), the owner creates a Live key. 2) They set it as COMMERCEFORAI_API_KEY in your host's production environment (e.g. `vercel env add COMMERCEFORAI_API_KEY production`) and keep the cfa_test_ key in .env.local for development. 3) If you use webhooks, create them again with the Live key and set the new COMMERCEFORAI_WEBHOOK_SECRET. 4) Redeploy and run check_storefront.";
+
+type GoLiveStep = { key: string; status: string; title: string; message: string; fix_url: string | null };
+type GoLive = { status: "not_live" | "setup_needed" | "live"; taking_payments?: boolean; live_store_id: string | null; steps: GoLiveStep[]; next_step: GoLiveStep | null };
+
+async function goLiveStatus(base: string, key: string): Promise<GoLive | null> {
+  try {
+    const res = await fetch(`${base}/v1/store/go_live`, { headers: { authorization: `Bearer ${key}`, "user-agent": "commerceforai-cli" } });
+    return res.ok ? ((await res.json()) as GoLive) : null;
+  } catch { return null; }
+}
+
+const DONE_LABEL: Record<string, string> = {
+  live_store: "Live store created", stripe: "Stripe connected", api_key: "Live API key in use",
+  webhooks: "Webhooks set up on Live", emails: "Order emails send from your domain",
+};
+
+/**
+ * Poll go-live progress every 5s for up to 20 minutes, printing each step as the owner finishes it.
+ * Stops once the owner's part (live store + Stripe) is done. Ctrl-C stops waiting cleanly.
+ */
+async function waitForOwner(base: string, key: string, print: boolean): Promise<GoLive | null> {
+  let last = await goLiveStatus(base, key);
+  const seen = new Set((last?.steps ?? []).filter((s) => s.status === "done").map((s) => s.key));
+  const ownerDone = (g: GoLive | null) => !!g && ["live_store", "stripe"].every((k) => g.steps.find((s) => s.key === k)?.status === "done");
+  if (ownerDone(last)) return last;
+  if (print) console.log("Waiting for the owner to go live and connect Stripe (up to 20 minutes; Ctrl-C to stop waiting)…");
+  let stop = false;
+  let wake: (() => void) | null = null;
+  const onInt = () => { stop = true; wake?.(); };
+  process.once("SIGINT", onInt);
+  try {
+    const until = Date.now() + 20 * 60_000;
+    while (!stop && Date.now() < until) {
+      await new Promise<void>((done) => {
+        const t = setTimeout(done, 5000);
+        wake = () => { clearTimeout(t); done(); };
+      });
+      if (stop) break;
+      const g = await goLiveStatus(base, key);
+      if (!g) continue;
+      last = g;
+      for (const s of g.steps) if (s.status === "done" && !seen.has(s.key)) { seen.add(s.key); if (print) console.log(`✓ ${DONE_LABEL[s.key] ?? s.title}`); }
+      if (ownerDone(g)) break;
+    }
+    if (print && stop) console.log("\nStopped waiting. The link keeps working; check progress any time with `npx commerceforai status`.");
+    else if (print && !ownerDone(last)) console.log("Still waiting on the owner. The link keeps working; check progress with `npx commerceforai status`.");
+  } finally { process.removeListener("SIGINT", onInt); }
+  return last;
+}
+
+/** Which store and mode this key is for, its other version, and what's left before real orders. */
+async function status(o: Record<string, string | boolean>) {
+  const base = String(o["base-url"] ?? process.env.COMMERCEFORAI_BASE_URL ?? "https://api.commerceforai.com").replace(/\/$/, "");
+  const fail = (message: string): never => {
+    if (o.json) console.log(JSON.stringify({ ok: false, error: { message } })); else console.error(message);
+    process.exit(1);
+  };
+  const found = findKeyWithSource(o) ?? fail("No COMMERCEFORAI_API_KEY found in the environment, .env.local or .env. Run `npx commerceforai init` first.");
+  const get = async (path: string) => {
+    const res = await fetch(base + path, { headers: { authorization: `Bearer ${found.key}`, "user-agent": "commerceforai-cli" } }).catch((e) => fail(`Couldn't reach ${base}: ${e instanceof Error ? e.message : e}`));
+    const json: any = await res.json().catch(() => null);
+    if (!res.ok) fail(json?.error?.message ?? `HTTP ${res.status} on ${path}`);
+    return json;
+  };
+  const [store, golive, setup] = await Promise.all([get("/v1/store"), goLiveStatus(base, found.key), get("/v1/setup_status")]);
+  const todos = (setup.items ?? []).filter((i: any) => i.status === "todo").slice(0, 3);
+  if (o.json) {
+    console.log(JSON.stringify({
+      ok: true, key: { prefix: maskKey(found.key), source: found.source },
+      store: { id: store.id, name: store.name, mode: store.mode, live_store_id: store.live_store_id ?? null, test_store_id: store.test_store_id ?? null },
+      go_live: golive, todo: todos,
+    }));
+    return;
+  }
+  const modeName = store.mode === "live" ? "Live" : "Test";
+  console.log(`Key:   ${maskKey(found.key)} (from ${found.source})`);
+  console.log(`Store: ${store.name} (${store.id}), ${modeName}${store.mode === "test" ? ": test payments only" : ""}`);
+  if (store.live_store_id) console.log(`Live version: ${store.live_store_id}. Your site needs that store's key (cfa_live_…) in production.`);
+  if (store.test_store_id) console.log(`Test version: ${store.test_store_id}`);
+  if (golive) {
+    const label = golive.status === "live" ? "live and taking payments"
+      : golive.status === "setup_needed" ? (golive.taking_payments ? "taking payments, a few launch steps left" : "live store created, not taking payments yet")
+      : "not live yet";
+    console.log(`\nGoing live: ${label}`);
+    for (const s of golive.steps ?? []) console.log(`  ${s.status === "done" ? "✓" : s.status === "waiting" ? "…" : s.status === "optional" ? "○" : "•"} ${s.title}${s.status === "done" ? "" : `${s.status === "optional" ? " (optional)" : ""}: ${s.message}`}`);
+    if (golive.next_step?.fix_url) console.log(`  Next: ${golive.next_step.fix_url}`);
+  }
+  if (todos.length) {
+    console.log(`\nLeft before real orders:`);
+    for (const t of todos) console.log(`  • ${t.key}: ${t.message}${t.fix ? `\n      Fix: ${t.fix}` : ""}`);
+  } else console.log(`\nNothing blocking in setup_status.`);
 }
 
 const fmt = (n: number, cur = "usd") => new Intl.NumberFormat("en-US", { style: "currency", currency: cur.toUpperCase() }).format(n / 100);
@@ -437,6 +561,7 @@ const { o, pos } = parse(process.argv.slice(2));
 if (o.help || !pos[0]) { console.log(HELP); process.exit(pos[0] ? 0 : o.help ? 0 : 1); }
 if (pos[0] === "init") await init(o);
 else if (pos[0] === "claim" || pos[0] === "go-live") await openOwnerLink(pos[0], o);
+else if (pos[0] === "status") await status(o);
 else if (pos[0] === "test-order") await testOrder(o);
 else if (pos[0] === "export") await exportStore(o);
 else { console.error(`Unknown command "${pos[0]}".\n\n${HELP}`); process.exit(1); }

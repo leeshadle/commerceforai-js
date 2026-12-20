@@ -21,6 +21,8 @@ type Query = Record<string, string | number | boolean | undefined>;
 const env = (k: string): string | undefined =>
   typeof process !== "undefined" ? process.env?.[k] : undefined;
 
+let warnedTestKeyInProduction = false;
+
 /**
  * ```ts
  * const commerce = new Commerce(process.env.COMMERCEFORAI_API_KEY);
@@ -59,6 +61,11 @@ export class Commerce {
     const key = apiKey ?? env("COMMERCEFORAI_API_KEY");
     if (!key) throw new Error("Missing API key. Pass it to `new Commerce(key)` or set COMMERCEFORAI_API_KEY.");
     this.key = key;
+    // A production deploy on a test key can't take real payments: say so once (never printing the key).
+    if (!warnedTestKeyInProduction && key.startsWith("cfa_test_") && (env("VERCEL_ENV") === "production" || env("CONTEXT") === "production")) {
+      warnedTestKeyInProduction = true;
+      console.warn("CommerceForAI: this production deployment uses a TEST key (cfa_test_…), so shoppers can't pay for real. Use the Live store's key.");
+    }
     this.baseUrl = (opts.baseUrl ?? env("COMMERCEFORAI_BASE_URL") ?? "https://api.commerceforai.com").replace(/\/$/, "");
     this.maxRetries = opts.maxRetries ?? 2;
     this.fetchImpl = opts.fetch ?? globalThis.fetch.bind(globalThis);
@@ -83,6 +90,11 @@ export class Commerce {
     this.reports = new Reports(this);
     this.printify = new PrintifyResource(this);
     this.files = new Files(this);
+  }
+
+  /** Which version of the store this key is for, from its prefix: "test" (cfa_test_), "live" (cfa_live_) or null. */
+  get mode(): "test" | "live" | null {
+    return this.key.startsWith("cfa_test_") ? "test" : this.key.startsWith("cfa_live_") ? "live" : null;
   }
 
   /** @internal */
@@ -524,6 +536,10 @@ export interface StoreSyncPlan {
     unchanged: number; only_in_destination: { id: string; name: string }[];
   };
   collections: { create: string[]; update: string[] }; discounts: { create: string[]; update: string[] }; settings: string[];
+  /** The live store's Publish changes page, where the owner reviews and publishes Test → Live. */
+  publish_url?: string | null;
+  /** With a test key: this direction copies Live INTO Test and overwrites changes made in Test. */
+  note?: string;
 }
 export type EmailTemplate = "order_confirmation" | "order_shipped" | "package_shipped" | "package_delivered" | "invoice" | "order_refunded" | "return_approved" | "checkout_recovery";
 
@@ -567,6 +583,46 @@ export interface SetupStatus {
   next_step: SetupItem | null;
   items: SetupItem[];
   tip?: string;
+  /** Live and fully switched over: Stripe ready, the site on the Live key, webhooks and emails set up on Live where they apply. */
+  launch_complete?: boolean;
+  /** Short form of goLiveStatus(). */
+  go_live?: { status: GoLiveStatus["status"]; next_step: GoLiveStep | null };
+}
+export interface GoLiveStep {
+  key: "live_store" | "stripe" | "api_key" | "webhooks" | "emails" | (string & {});
+  /**
+   * waiting: a Live key exists but hasn't been used yet, so the site is probably still on the Test key.
+   * optional: doesn't block going live (api_key when no site or app uses the API: store pages, buy links and feeds need no key).
+   */
+  status: "done" | "todo" | "waiting" | "warning" | "optional";
+  title: string;
+  message: string;
+  /** Dashboard page where the owner does this step. */
+  fix_url: string | null;
+}
+export interface GoLiveStatus {
+  object: "go_live_status";
+  mode: "test" | "live";
+  test_store_id: string | null;
+  live_store_id: string | null;
+  /** This server can make live stores. */
+  available: boolean;
+  /** live: every required step is done (launch complete). Customers can pay as soon as taking_payments is true. */
+  status: "not_live" | "setup_needed" | "live";
+  /** The live store's Stripe account can take real payments. */
+  taking_payments: boolean;
+  steps: GoLiveStep[];
+  next_step: GoLiveStep | null;
+  /** Test store not live yet: what Go live will copy. */
+  copies?: { products: number; collections: number; discounts: number };
+  /** Public links that differ between Test and Live. */
+  changed_links?: { label: string; test: string; live: string }[];
+  stock_note?: string;
+  /** Advisory: since the live store was made, checkouts were created on Test with the Test key in use (status reads don't count), and no Live key has been used. */
+  test_key_maybe_in_use: boolean;
+  /** The live store's Publish changes page (Test → Live). */
+  publish_url: string | null;
+  dashboard_url: string;
 }
 export interface SimulatedOrder {
   object: "simulated_order";
@@ -594,6 +650,8 @@ export interface GoLiveLink {
   url: string;
   expires_at: string;
   steps: string[];
+  /** What to tell the person, word for word. Then poll store.goLiveStatus(). */
+  tell_owner?: string;
 }
 
 class StoreResource extends Resource {
@@ -611,11 +669,14 @@ class StoreResource extends Resource {
       last_error: { message: string; at: string } | null; categories: { code: string; name: string }[] }>("GET", "/v1/store/tax");
   }
   /**
-   * Preview a sync from this store's other version (test or live) into this store. Nothing changes.
-   * Syncs cover products, prices, images, collections, discounts and shipping/email settings; never orders, keys, Stripe, site URLs or stock counts.
+   * Preview copying this store's OTHER version INTO this store. Nothing changes. With a test key that means
+   * Live → Test; to publish Test → Live, call it with the live store's key, or give the owner `publish_url`.
+   * Covers products, prices, images, collections, discounts, and shipping rates, email branding and toggles,
+   * team alerts, public store pages and tax settings. Never orders, customers, stock counts, API keys,
+   * webhooks, Stripe, storefront/policy/success URLs, sending domain, ship-from or print-on-demand tokens.
    */
   syncPreview() { return this.client.request<StoreSyncPlan>("GET", "/v1/store/sync"); }
-  /** Apply a sync into this store. Into a live store, pass the `plan_id` from syncPreview(). */
+  /** Apply a sync INTO this store (overwrites its matching products). Into a live store, pass the `plan_id` from syncPreview(). */
   sync(params: { plan_id?: string } = {}) {
     return this.client.request<{ object: "sync_result"; products_created: number; products_updated: number; collections: number; discounts: number; settings: string[]; discount_errors: { code: string; message: string }[] }>("POST", "/v1/store/sync", { body: params });
   }
@@ -682,12 +743,20 @@ class StoreResource extends Resource {
     return this.client.request<SimulatedOrder>("POST", "/v1/simulate/order", { body: params });
   }
   /**
-   * A one-time link (valid 7 days) to hand to a person when the store is ready for real orders. Opening it
-   * signs them in, claims the store if it's an unclaimed sandbox, creates a live copy (products, prices,
-   * inventory, settings and connections), and takes them to Connect Stripe. Test stores only.
+   * Test → Live, step one: a one-time link (valid 7 days) to hand to the store owner when the store is ready
+   * for real orders. Opening it signs them in, adds an unclaimed test store to their account, creates the live
+   * store (products, prices, stock, settings and connections come with it), and takes them to connect their
+   * real Stripe account. Relay `tell_owner`, then poll goLiveStatus(). Test stores only.
    */
   goLiveLink() {
     return this.client.request<GoLiveLink>("POST", "/v1/go_live_links", { body: {} });
+  }
+  /**
+   * Where this store is in going live: live store created? Stripe connected? site switched to the Live API key?
+   * Works with the test or the live key. Relay `next_step` to the owner.
+   */
+  goLiveStatus() {
+    return this.client.request<GoLiveStatus>("GET", "/v1/store/go_live");
   }
   /**
    * Shipping every checkout offers unless it passes its own rates: up to 5 flat rates (cents), the

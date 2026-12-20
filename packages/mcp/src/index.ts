@@ -24,7 +24,7 @@ export interface GuardrailConfig {
   allow: Set<string> | null;
 }
 
-export const VERSION = "0.1.13";
+export const VERSION = "0.1.14";
 
 const NO_KEY = "No API key: set COMMERCEFORAI_API_KEY in this MCP server's environment. For a free test store with a key and no sign-up, run `npx commerceforai init` (or POST https://api.commerceforai.com/sandbox/stores). Or connect to the hosted server instead: https://api.commerceforai.com/mcp (sign in with the store owner's account).";
 
@@ -32,7 +32,7 @@ const NO_KEY = "No API key: set COMMERCEFORAI_API_KEY in this MCP server's envir
 export const TOOLSETS: Record<string, string[]> = {
   core: ["get_store", "setup_status", "check_storefront", "simulate_order", "list_products", "get_product", "create_product", "create_products", "update_product", "update_variant",
     "list_inventory", "adjust_inventory", "create_checkout", "list_orders", "get_order", "fulfill_order", "refund_order", "get_approval", "add_order_note", "list_events",
-    "configure_checkout_shipping", "create_go_live_link"],
+    "configure_checkout_shipping", "create_go_live_link", "go_live_status"],
   design: ["list_design_references", "get_theme"],
   catalog: ["list_collections", "save_collection", "delete_collection", "upload_image", "copy_product_images", "import_from_shopify", "import_catalog"],
   print_on_demand: ["printify_catalog", "create_in_printify", "publish_in_printify", "submit_fulfillment", "import_catalog"],
@@ -56,6 +56,7 @@ Start with setup_status: it lists what's left before the store can take orders, 
 All money is an integer in cents (2500 = $25.00). Keys starting cfa_test_ are a test store: nothing is charged, and simulate_order proves the flow end to end.
 Tools that move money or reach customers (refund_order, buy_shipping_label, apply_store_sync into a live store, publish_in_printify, configure_sales_tax) need the owner's OK first.
 Errors say what to change; a "warnings" list in a result means a field you sent was ignored.
+After go-live, this connection still points at whichever store its key or OAuth grant is for; the owner reconnects and picks the Live store to manage real orders.
 Building or restyling the storefront: list_design_references and get_theme offer complete looks and ready-made themes (no key needed; with ?toolsets=…, add "design"). Let the user pick one look and apply it to every page.
 Fewer tools: connect with ?toolsets=core (or core,shipping,…; groups: ${Object.keys(TOOLSETS).join(", ")}), or set COMMERCEFORAI_TOOLSETS for the local server.
 Full guide: https://commerceforai.com/llms.txt`;
@@ -184,10 +185,15 @@ export function buildServer(commerce: Commerce, cfg: GuardrailConfig) {
   }, async (a) => out(await commerce.store.importCatalog(a)));
 
   tool("create_go_live_link", {
-    description: "When the store is ready for real orders, create a one-time link to give the person. Opening it signs them in, claims the store if needed, creates a live copy with the same products and settings, and takes them to Connect Stripe. Test stores only; the link lasts 7 days.",
+    description: "When the store is ready for real orders, create a one-time link for the store owner. Opening it signs them in, adds the test store to their account if needed, creates the live store with the same products and settings, and takes them to connect their real Stripe account. Relay the result's tell_owner to the owner word for word, then poll go_live_status to see when each step is done. Test stores only; the link lasts 7 days.",
     input: {},
     write: true,
   }, async () => out(await commerce.store.goLiveLink()));
+
+  tool("go_live_status", {
+    description: "Where this store is in going live: live store created? Stripe connected? site switched to the Live key (optional when no site calls the API)? taking_payments says whether customers can pay yet. Works with the test key and doesn't count as using it; poll it every minute or so while the owner works, and relay next_step.",
+    input: {},
+  }, async () => out(await commerce.store.goLiveStatus()));
 
   tool("list_products", {
     description: "List products with their variants, prices (in cents) and stock. Pass collection (id or handle) to list one collection's products.",
@@ -303,11 +309,11 @@ export function buildServer(commerce: Commerce, cfg: GuardrailConfig) {
     : out(await commerce.files.copyAllProductImages({ limit: a.limit })));
 
   tool("preview_store_sync", {
-    description: "Preview syncing this store's other version (test or live) into this store: products to add or change, price changes, collections, discounts, settings. Changes nothing. Syncs never touch orders, keys, Stripe, site URLs or stock counts, and leave anything only in this store alone. Show the owner the plan before applying into a live store.",
+    description: "Copies the OTHER version INTO this store. With a test key that means Live → Test. To publish Test → Live, give the owner publish_url (or use the Live key). This previews it: products to add or change, price changes, collections, discounts, settings. Changes nothing. Syncs never touch orders, customers, keys, webhooks, Stripe, site URLs or stock counts, and leave anything only in this store alone. Show the owner the plan before applying into a live store.",
     input: {},
   }, async () => out(await commerce.store.syncPreview()));
   tool("apply_store_sync", {
-    description: "Apply a sync into the store this connection belongs to. Into a live store it needs plan_id from preview_store_sync and changes what real customers see and pay, so get the owner's OK on the plan first.",
+    description: "Copies the OTHER version INTO this store. With a test key that means Live → Test. To publish Test → Live, give the owner publish_url (or use the Live key). Overwrites this store's matching products. Into a live store it needs plan_id from preview_store_sync and changes what real customers see and pay, so get the owner's OK on the plan first.",
     write: true,
     input: { plan_id: z.string().optional() },
   }, async (a) => out(await commerce.store.sync({ plan_id: a.plan_id })));
