@@ -49,8 +49,21 @@ Stripe's hosted checkout page doesn't run in headless browsers, so don't try to 
 stock is committed, the order is created and paid, events and your webhooks fire. It never charges a card or
 emails anyone. To pay by hand in your own browser, use card 4242 4242 4242 4242.
 
-Then: `commerce.store.setupStatus()` lists what's left before real orders, `npx commerceforai claim` puts the
-test store in the owner's dashboard, and `npx commerceforai go-live` connects Stripe for real orders.
+### After the first test order: hand it to the owner
+
+A new store is a test store that belongs to nobody yet: it can't take real money, and it isn't in anyone's dashboard.
+`test-order` ends with a short "Tell the user:" note saying so (`tell_user` with `--json`). One command covers both:
+
+```bash
+npx commerceforai go-live    # one page: sign in, own the store, connect Stripe (about 5 minutes; bank details and ID ready)
+npx commerceforai claim      # or just own the test store for now
+npx commerceforai status     # what's left before real orders (in code: commerce.store.setupStatus())
+```
+
+Don't send the user a dashboard link for a store nobody has claimed; it won't open for them.
+
+Free for the first 100 orders a month per store. After that it's $20 a month at most, collected from your sales
+(10% of each order's items until it reaches $20). Stripe's own processing fees are separate. Test mode is always free.
 
 Your data stays yours: payments run on your own Stripe account, and `npx commerceforai export` saves products,
 orders, customers and everything else as JSON.

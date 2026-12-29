@@ -1,7 +1,7 @@
 // Store copy lives here so the theme ships with no reference-store content. Edit freely.
 export const site = {
   name: "Trailhead",
-  announcement: "Free shipping on orders over $100",
+  announcement: "Welcome to our store",
   hero: {
     title: "Made for the long way round.",
     subline: "Simple. Durable. Considered.",

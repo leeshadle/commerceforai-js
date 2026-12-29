@@ -21,12 +21,22 @@ export interface GuardrailConfig {
   readOnly: boolean;
   /** No API key was given: list tools, but every call explains how to get a key. */
   missingKey?: boolean;
+  /** Why the key can't work (see keyProblem()): like missingKey, with its own explanation. */
+  keyProblem?: string | null;
   allow: Set<string> | null;
 }
 
 export const VERSION = "0.1.14";
 
-const NO_KEY = "No API key: set COMMERCEFORAI_API_KEY in this MCP server's environment. For a free test store with a key and no sign-up, run `npx commerceforai init` (or POST https://api.commerceforai.com/sandbox/stores). Or connect to the hosted server instead: https://api.commerceforai.com/mcp (sign in with the store owner's account).";
+const KEY_HELP = "Set COMMERCEFORAI_API_KEY in this MCP server's environment. For a free test store with a key and no sign-up, run `npx commerceforai init` (or POST https://api.commerceforai.com/sandbox/stores). Or connect to the hosted server instead: https://api.commerceforai.com/mcp (sign in with the store owner's account).";
+const NO_KEY = `No API key. ${KEY_HELP}`;
+const PLACEHOLDER_KEY = `COMMERCEFORAI_API_KEY is still a placeholder, not a real key. ${KEY_HELP}`;
+
+/** Why this key can't work, checked before any request; null when it looks like a real key (cfa_test_… or cfa_live_…). */
+export function keyProblem(key: string | undefined): string | null {
+  if (!key?.trim()) return NO_KEY;
+  return /^cfa_(test|live)_[A-Za-z0-9_-]{16,}$/.test(key.trim()) ? null : PLACEHOLDER_KEY;
+}
 
 /** Tool groups. Loading only what a task needs keeps the agent's context small ("core" is ~20 tools). */
 export const TOOLSETS: Record<string, string[]> = {
@@ -54,6 +64,7 @@ export function toolsFor(toolsets: string | null | undefined): Set<string> | nul
 const INSTRUCTIONS = `CommerceForAI runs a store on the owner's own Stripe account: products, stock, checkout, orders, shipping, returns and print-on-demand.
 Start with setup_status: it lists what's left before the store can take orders, each with the exact fix.
 All money is an integer in cents (2500 = $25.00). Keys starting cfa_test_ are a test store: nothing is charged, and simulate_order proves the flow end to end.
+After the first simulate_order that works, tell the user where the store stands: relay the result's tell_user when there is one. If the store isn't live, one create_go_live_link both adds it to their account and takes it live. Don't send a dashboard URL for a store nobody has claimed (claimed: false): it won't open for them.
 Tools that move money or reach customers (refund_order, buy_shipping_label, apply_store_sync into a live store, publish_in_printify, configure_sales_tax) need the owner's OK first.
 Errors say what to change; a "warnings" list in a result means a field you sent was ignored.
 After go-live, this connection still points at whichever store its key or OAuth grant is for; the owner reconnects and picks the Live store to manage real orders.
@@ -76,7 +87,7 @@ const text = (value: unknown, isError = false) => ({
 });
 
 function out<T>(r: Result<T>) {
-  return r.error ? text(`Error (${r.error.type}): ${r.error.message}${r.error.param ? ` [param: ${r.error.param}]` : ""}\n${JSON.stringify(r.error)}`, true) : text(r.data);
+  return r.error ? text(`Error (${r.error.type}): ${r.error.message}${r.error.param ? ` [param: ${r.error.param}]` : ""}${r.error.message === "Invalid API key" ? `. The key was refused: it may be mistyped, revoked, or from another server. ${KEY_HELP}` : ""}\n${JSON.stringify(r.error)}`, true) : text(r.data);
 }
 
 const money = (cents: number, currency = "usd") =>
@@ -102,7 +113,8 @@ export function buildServer(commerce: Commerce, cfg: GuardrailConfig) {
         annotations: { readOnlyHint: !def.write, destructiveHint: !!def.destructive, openWorldHint: false },
       },
       (async (args: any) => {
-        if (cfg.missingKey && !def.noKey) return text(NO_KEY, true);
+        const problem = cfg.keyProblem ?? (cfg.missingKey ? NO_KEY : null);
+        if (problem && !def.noKey) return text(problem, true);
         try { return await run(args); } catch (e) { return text(`Unexpected error: ${e instanceof Error ? e.message : e}`, true); }
       }) as any,
     );
@@ -144,7 +156,7 @@ export function buildServer(commerce: Commerce, cfg: GuardrailConfig) {
   }, async () => out(await commerce.store.setupStatus()));
 
   tool("simulate_order", {
-    description: "Test stores only: run a purchase end to end without a browser to prove the integration works. Reserves and commits stock, creates a paid order, fires events and the app's webhooks; fulfill: true also marks it shipped. Returns the events, webhook deliveries and the emails a real order would send. Never charges a card, reaches Printify/Printful, emails anyone, or counts toward usage.",
+    description: "Test stores only: run a purchase end to end without a browser to prove the integration works. Reserves and commits stock, creates a paid order, fires events and the app's webhooks; fulfill: true also marks it shipped. Returns the events, webhook deliveries and the emails a real order would send, plus tell_user (what to tell the user) while the store isn't live. Never charges a card, reaches Printify/Printful, emails anyone, or counts toward usage.",
     input: {
       items: z.array(z.object({ variant_id: z.string(), quantity: z.number().int().min(1), properties: z.record(z.string(), z.string()).optional() })).min(1),
       customer_email: z.string().email().optional(),
@@ -690,9 +702,10 @@ const isMain = import.meta.url === `file://${process.argv[1]}` || process.argv[1
 if (isMain) {
   // Without a key the server still starts and lists its tools (so clients and directories can inspect it);
   // each tool call then explains how to get one instead of failing silently.
-  const key = process.env.COMMERCEFORAI_API_KEY;
-  if (!key) console.error("COMMERCEFORAI_API_KEY isn't set: tools will explain how to get one. Free test store, no sign-up: npx commerceforai init");
+  const key = process.env.COMMERCEFORAI_API_KEY?.trim();
+  const problem = keyProblem(key);
+  if (problem) console.error(problem);
   const commerce = new Commerce(key || "cfa_test_missing");
-  const server = buildServer(commerce, { ...configFromEnv(), missingKey: !key });
+  const server = buildServer(commerce, { ...configFromEnv(), keyProblem: problem });
   await server.connect(new StdioServerTransport());
 }

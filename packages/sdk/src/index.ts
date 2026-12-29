@@ -583,6 +583,8 @@ export interface SetupStatus {
   next_step: SetupItem | null;
   items: SetupItem[];
   tip?: string;
+  /** false: a test store nobody has claimed, so no one can open its dashboard yet. Missing on older APIs. */
+  claimed?: boolean;
   /** Live and fully switched over: Stripe ready, the site on the Live key, webhooks and emails set up on Live where they apply. */
   launch_complete?: boolean;
   /** Short form of goLiveStatus(). */
@@ -605,6 +607,8 @@ export interface GoLiveStatus {
   mode: "test" | "live";
   test_store_id: string | null;
   live_store_id: string | null;
+  /** false: a test store nobody has claimed, so no one can open its dashboard yet. A go-live link claims it too. Missing on older APIs. */
+  claimed?: boolean;
   /** This server can make live stores. */
   available: boolean;
   /** live: every required step is done (launch complete). Customers can pay as soon as taking_payments is true. */
@@ -622,7 +626,8 @@ export interface GoLiveStatus {
   test_key_maybe_in_use: boolean;
   /** The live store's Publish changes page (Test → Live). */
   publish_url: string | null;
-  dashboard_url: string;
+  /** null while the store is unclaimed: nobody can open its dashboard yet. */
+  dashboard_url: string | null;
 }
 export interface SimulatedOrder {
   object: "simulated_order";
@@ -632,6 +637,8 @@ export interface SimulatedOrder {
   webhooks: { url: string; deliveries: number }[];
   emails_that_would_send: { event: string; to: string | null; subject: string }[];
   notes: string[];
+  /** What the user should know now: it's a test store, whether it's in their account, how to go live. Absent once that no longer applies. */
+  tell_user?: string;
 }
 
 export interface CatalogImport {

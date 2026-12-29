@@ -8,7 +8,7 @@
     "start": "next start"
   },
   "dependencies": {
-    "commerceforai": "0.1.13",
+    "commerceforai": "^0.1.14",
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0"
