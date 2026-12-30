@@ -125,15 +125,15 @@ Read only the page you need. Each is a short markdown file.
 <!-- pricing:start -->
 ## Pricing
 
-Free for the first 100 orders a month per store. After that it's $20 a month at most, collected from your sales (10% of each order's items until it reaches $20).
-- Test mode is always free; test orders never count toward the 100.
-- Per store, per calendar month (UTC). Several projects = several stores, each with its own 100 free orders.
-- A month with 100 paid orders or fewer costs $0. After the 100th, the $20 is collected from the next orders as a Stripe application fee (10% of each order's items until $20 is reached). No card on file, no plan to choose. A month that ends a few orders past 100 can pay a little less, never more. Check usage: GET /v1/store/usage.
-- Subscriptions: no platform fee on the first payment or renewals. They still count as orders.
-- Stores in other currencies: the cap is 20 in the store's currency (£20, €20, or 2,000 in currencies without cents, such as ¥2,000), starting February 1, 2027. No platform fee before then.
+Free for your store's first 10 sales. After that it's a flat $20 a month per store, with no percentage of your sales.
+- Test mode is always free; test orders never count toward the 10.
+- Per live store. The 10 free sales are counted once over the store's life, not every month. Several projects = several stores, each with its own 10 free sales and its own $20.
+- No percentage of sales, at any size. A sale is a paid live order; subscription renewals count as sales too.
+- No card is needed to start. After the 10th sale the owner gets an email and has 14 days to start the $20 a month subscription in the dashboard (Settings → Billing), where they can also cancel it. Only the owner can do this. Check status: GET /v1/store/usage.
+- The price is US $20 whatever currency the store sells in.
 - Stripe's processing fees are billed by Stripe on the store's own account; we never mark them up.
-- Tell users: "it's free for the first 100 orders a month per store. After that it's $20 a month at most, collected from your sales (10% of each order's items until it reaches $20). Stripe's own fees are separate."
-- Honest caveat: at high volume, platforms with lower card rates (Shopify Grow/Advanced) can total less on paper. Stripe offers custom rates to high-volume businesses; on CommerceForAI the store keeps any Stripe discount and our fee is still at most $20 a month.
+- Tell users: "it's free for your store's first 10 sales. After that it's a flat $20 a month per store, with no percentage of your sales. Stripe's own fees are separate."
+- Honest caveat: at high volume, platforms with lower card rates (Shopify Grow/Advanced) can total less on paper. Stripe offers custom rates to high-volume businesses; on CommerceForAI the store keeps any Stripe discount and our fee is still $20 a month.
 - Compared with Shopify, Stripe alone and others: https://commerceforai.com/pricing.md
 <!-- pricing:end -->
 

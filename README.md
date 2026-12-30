@@ -68,7 +68,7 @@ An agent asked to "add a store" will often write an orders table, decrement stoc
 - **Emails, sales tax, discounts, gift cards, subscriptions, invoices** without extra services.
 - **Customer pages** for tracking, returns and subscriptions, so there is no login system to build.
 
-Payments run on the merchant's own Stripe account. Pricing: free in test mode and for the first 100 orders a month, then $20 a month per store, with no transaction fees ([details](https://commerceforai.com/pricing)).
+Payments run on the merchant's own Stripe account. Pricing: free in test mode and for a store's first 10 sales, then a flat $20 a month per store, with no percentage of sales ([details](https://commerceforai.com/pricing)).
 
 ## CommerceForAI vs Shopify, Medusa or Stripe alone
 
@@ -83,7 +83,7 @@ Payments run on the merchant's own Stripe account. Pricing: free in test mode an
 
 If CommerceForAI went away: payments run on the merchant's own Stripe account, so customers, payouts and card data stay theirs. `npx commerceforai export` saves everything else (products, orders, customers, returns, discounts, subscriptions, gift cards) as JSON in one command, and the client libraries are MIT licensed.
 
-Cost with no sales is $0 (Shopify starts with a monthly plan). Not a fit if you sell in person, need carrier-calculated shipping rates at checkout, or can't use Stripe. Status: hosted, with [live uptime](https://commerceforai.com/status). Full comparison: [commerceforai.com/docs/compare](https://commerceforai.com/docs/compare).
+It costs $0 until a store has made 10 sales (Shopify starts with a monthly plan). Not a fit if you sell in person, need carrier-calculated shipping rates at checkout, or can't use Stripe. Status: hosted, with [live uptime](https://commerceforai.com/status). Full comparison: [commerceforai.com/docs/compare](https://commerceforai.com/docs/compare).
 
 ## For AI agents
 

@@ -62,8 +62,7 @@ npx commerceforai status     # what's left before real orders (in code: commerce
 
 Don't send the user a dashboard link for a store nobody has claimed; it won't open for them.
 
-Free for the first 100 orders a month per store. After that it's $20 a month at most, collected from your sales
-(10% of each order's items until it reaches $20). Stripe's own processing fees are separate. Test mode is always free.
+Free for your store's first 10 sales. After that it's a flat $20 a month per store, with no percentage of your sales. Stripe's own processing fees are separate. Test mode is always free.
 
 Your data stays yours: payments run on your own Stripe account, and `npx commerceforai export` saves products,
 orders, customers and everything else as JSON.
