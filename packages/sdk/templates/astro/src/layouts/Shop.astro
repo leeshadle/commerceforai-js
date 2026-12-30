@@ -1,28 +1,30 @@
 ---
+// Every shop page uses this file. To put the shop inside your own site, point the next line at your layout,
+// for example "./Layout.astro". Your layout needs a <slot />; it gets the page title as "title".
+import Layout from "./ShopDocument.astro";
+import CartLink from "../components/CartLink.astro";
+import ShopLink from "../components/ShopLink.astro";
 import "../styles/shop.css";
-import { store } from "../lib/commerce";
-import { readCart } from "../lib/cart";
 
-const { title } = Astro.props as { title?: string };
-const info = await store();
-const count = readCart(Astro.cookies).reduce((n, l) => n + l.quantity, 0);
+interface Props { title: string }
+const { title } = Astro.props;
 ---
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{title ? `${title} · ${info.name}` : info.name}</title>
-  </head>
-  <body class="cfa-page">
-    <div class="cfa-shell">
-      <nav class="cfa-nav">
-        <a href="/shop" class="cfa-brand">{info.name}</a>
-        <div class="cfa-links">
-          {info.accountUrl && <a href={info.accountUrl}>My orders</a>}
-          <a href="/shop/cart">Cart{count ? ` (${count})` : ""}</a>
-        </div>
-      </nav>
-      <slot />
-    </div>
-  </body>
-</html>
+<Layout title={title}>
+  <div class="cfa-shop">
+    <!-- Hides itself once CartLink is in your own header. -->
+    <nav class="cfa-bar" aria-label="Shop"><ShopLink>All products</ShopLink><CartLink /></nav>
+    <slot />
+    <p class="cfa-foot"><a href="/shop/orders">Find an order</a></p>
+  </div>
+</Layout>
+
+<script>
+  // A double click can't start two checkouts.
+  document.addEventListener("submit", (e) => {
+    const button = e.submitter;
+    if (button instanceof HTMLButtonElement && button.classList.contains("cfa-button"))
+      setTimeout(() => { button.disabled = true; button.textContent = button.dataset.busy ?? "One moment…"; });
+  });
+  // Back from Stripe with the browser's back button: the page is a snapshot from before, so load it fresh.
+  addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
+</script>

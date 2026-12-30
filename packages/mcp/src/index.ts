@@ -26,7 +26,7 @@ export interface GuardrailConfig {
   allow: Set<string> | null;
 }
 
-export const VERSION = "0.1.15";
+export const VERSION = "0.1.16";
 
 const KEY_HELP = "Set COMMERCEFORAI_API_KEY in this MCP server's environment. For a free test store with a key and no sign-up, run `npx commerceforai init` (or POST https://api.commerceforai.com/sandbox/stores). Or connect to the hosted server instead: https://api.commerceforai.com/mcp (sign in with the store owner's account).";
 const NO_KEY = `No API key. ${KEY_HELP}`;
@@ -421,12 +421,13 @@ export function buildServer(commerce: Commerce, cfg: GuardrailConfig) {
   }, async ({ subscription, ...p }) => out(await commerce.subscriptions.cancel(subscription, p)));
 
   tool("edit_order", {
-    description: "Change a paid order before it ships: swap an item for another variant (replace, e.g. a different size), remove or add items, or fix the shipping address or email. Removing something refunds its share of what was charged. A change that costs more is refused unless waive_difference is true (to charge for extras, use save_draft_order instead). Print-on-demand orders affected are cancelled at the provider and sent again; if the provider refuses (already in production), nothing changes. Call with dry_run: true first to see the refund and what will be resent, and confirm with the owner before applying.",
+    description: "Change a paid order before it ships: swap an item for another variant (replace, e.g. a different size), remove or add items, correct text the customer typed (set_properties), or fix the shipping address or email. Removing something refunds its share of what was charged. A change that costs more is refused unless waive_difference is true (to charge for extras, use save_draft_order instead). Print-on-demand orders affected are cancelled at the provider and sent again; if the provider refuses (already in production), nothing changes. Call with dry_run: true first to see the refund and what will be resent, and confirm with the owner before applying.",
     write: true,
     input: {
       order: z.string(),
-      remove: z.array(z.object({ variant_id: z.string(), quantity: z.number().int().min(1) })).optional(),
-      replace: z.array(z.object({ variant_id: z.string(), with_variant_id: z.string(), quantity: z.number().int().min(1).optional() })).optional(),
+      remove: z.array(z.object({ variant_id: z.string(), quantity: z.number().int().min(1), line: z.number().int().min(0).optional().describe("Position in the order's items, from 0, when the variant is there more than once") })).optional(),
+      replace: z.array(z.object({ variant_id: z.string(), with_variant_id: z.string(), quantity: z.number().int().min(1).optional(), line: z.number().int().min(0).optional() })).optional(),
+      set_properties: z.array(z.object({ line: z.number().int().min(0), properties: z.record(z.string(), z.string()) })).optional().describe("Correct text the customer typed, e.g. a misspelled name"),
       add: z.array(z.object({ variant_id: z.string(), quantity: z.number().int().min(1) })).optional(),
       shipping_address: z.object({ name: z.string().optional(), line1: z.string(), line2: z.string().optional(), city: z.string(), state: z.string().optional(), postal_code: z.string(), country: z.string().length(2) }).optional(),
       email: z.string().optional(), waive_difference: z.boolean().optional(), notify_customer: z.boolean().optional(), reason: z.string().optional(), dry_run: z.boolean().optional(),

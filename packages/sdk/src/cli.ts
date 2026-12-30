@@ -7,9 +7,12 @@
  * Designed for coding agents: `--json` prints machine-readable output.
  */
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { keyFile, NEW_STORE, oneLine, shouldWait, tellUser, tellUserBlock, withKeyFile, type OwnerState } from "./cli-options.js";
+import { gitignoreCovers, pickAstroLayout, storeName, useAstroLayout } from "./project.js";
 import { themeLock, themePackage } from "./theme-package.js";
 
 const VERSION: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
@@ -44,7 +47,8 @@ Options for go-live:
 Options for init:
   --template nextjs    Also add a working storefront to this Next.js app (App Router):
                        /shop product grid, product pages, cart, Stripe checkout,
-                       thank-you page and order lookup. Never overwrites files.
+                       thank-you page and order lookup. It sits inside your own layout
+                       and uses your font and colours. Never overwrites files.
   --template astro     The same storefront for an Astro project (server-rendered
                        pages under src/pages/shop; needs a server adapter).
                        Reuses COMMERCEFORAI_API_KEY if it's already set.
@@ -54,13 +58,14 @@ Options for init:
                        https://commerceforai.com/themes (e.g. --theme utility)
   --dir <path>         With --theme: the folder to create (default: this folder,
                        which must be empty)
-  --name <name>        Store name (default: this folder's package.json name)
+  --name <name>        Store name (default: from package.json or the folder name)
   --save-to <path>     File to save COMMERCEFORAI_API_KEY in (default: .env.local).
                        (--env-file does the same, but Node 20+ can take that flag for
                        itself and stop if the file doesn't exist yet.)
   --no-write           Don't write any file; just print the key
   --force              Replace an existing COMMERCEFORAI_API_KEY in the env file
-  --json               Print JSON (for agents and scripts)
+  --json               Print JSON (for agents and scripts). The API key is left out, because
+                       it's in the file; with --no-write or --print it's included
   --base-url <url>     API base URL (default: https://api.commerceforai.com)
   -h, --help           Show this help
 
@@ -88,12 +93,34 @@ function parse(argv: string[]) {
 }
 
 function defaultName() {
-  try {
-    const pkg = JSON.parse(readFileSync(resolve("package.json"), "utf8"));
-    if (typeof pkg.name === "string" && pkg.name) return pkg.name.replace(/^@[^/]+\//, "");
-  } catch {}
-  return undefined;
+  let packageName: unknown;
+  try { packageName = JSON.parse(readFileSync(resolve("package.json"), "utf8")).name; } catch {}
+  return storeName(packageName, process.cwd(), homedir());
 }
+
+/**
+ * Makes sure git ignores the file with the API key (Astro's own .gitignore doesn't cover .env.local), by adding a line
+ * to this folder's .gitignore if needed. warning: what we couldn't fix ourselves.
+ */
+function keepOutOfGit(envFile: string): { gitignore: "ok" | "added" | "not_ignored"; warning?: string } {
+  const git = (...args: string[]) => {
+    try { execFileSync("git", args, { cwd: dirname(envFile), stdio: "ignore", timeout: 10_000 }); return 0; }
+    catch (e) { return (e as { status?: number | null }).status ?? -1; }
+  };
+  if (git("ls-files", "--error-unmatch", envFile) === 0)
+    return { gitignore: "not_ignored", warning: `git already tracks ${envFile}, so the API key would be committed. Run \`git rm --cached ${envFile}\` and add the file to .gitignore.` };
+  const here = relative(process.cwd(), envFile).split("\\").join("/");
+  let text = "";
+  try { text = readFileSync(resolve(".gitignore"), "utf8"); } catch {}
+  // git knows every ignore file. Outside a repository, or without git, read this folder's .gitignore ourselves.
+  const known = git("check-ignore", "-q", "--no-index", envFile);
+  if (known === 0 || (known !== 1 && gitignoreCovers(text, here))) return { gitignore: "ok" };
+  if (here.startsWith("..") || isAbsolute(here)) return { gitignore: "not_ignored", warning: `Keep ${envFile} out of git: it holds the API key.` };
+  try { writeFileSync(resolve(".gitignore"), `${text}${text && !text.endsWith("\n") ? "\n" : ""}${text ? "\n" : ""}# CommerceForAI API key\n/${here}\n`); }
+  catch { return { gitignore: "not_ignored", warning: `Add ${here} to .gitignore so the API key isn't committed.` }; }
+  return { gitignore: "added" };
+}
+const ignoreNote = (k: ReturnType<typeof keepOutOfGit>) => (k.warning ? `\n! ${k.warning}` : k.gitignore === "added" ? " (added to .gitignore)" : "");
 
 async function init(o: Record<string, string | boolean>) {
   if (o.theme && o.template) {
@@ -124,12 +151,13 @@ async function init(o: Record<string, string | boolean>) {
   // With a template and an existing key: just add the storefront.
   if (template && hasKey && !o.force) {
     const sc = scaffold(template as Template);
+    const kept = keepOutOfGit(envFile);
     // An existing key can be for any store, so ask what's still true of it (left out if the API can't say).
     const key = readKey(envFile);
     const tell = sc.ok && key?.startsWith("cfa_test_") ? tellUser((await goLiveStatus(base, key)).data) : null;
-    if (o.json) console.log(JSON.stringify({ ok: sc.ok, store_created: false, env_file: envFile, template: sc, ...(tell ? { tell_user: cmd(oneLine(tell)) } : {}) }));
+    if (o.json) console.log(JSON.stringify({ ok: sc.ok, store_created: false, env_file: envFile, gitignore: kept.gitignore, ...(kept.warning ? { warnings: [kept.warning] } : {}), template: sc, ...(tell ? { tell_user: cmd(oneLine(tell)) } : {}) }));
     else {
-      printScaffold(sc, "Using the COMMERCEFORAI_API_KEY already in " + envFile.split("/").pop(), cmd);
+      printScaffold(sc, "Using the COMMERCEFORAI_API_KEY already in " + envFile.split("/").pop() + ignoreNote(kept), cmd);
       if (tell) console.log(cmd(tellUserBlock(tell)) + "\n");
     }
     process.exit(sc.ok ? 0 : 1);
@@ -143,10 +171,11 @@ async function init(o: Record<string, string | boolean>) {
 
   // Before creating the store, so a bad path never leaves a store whose key was lost.
   if (write) mkdirSync(dirname(envFile), { recursive: true });
+  const named = typeof o.name === "string" && o.name ? { name: o.name, from: "" } : defaultName();
   const res = await fetch(`${base}/sandbox/stores`, {
     method: "POST",
     headers: { "content-type": "application/json", "user-agent": USER_AGENT },
-    body: JSON.stringify({ name: (o.name as string) || defaultName() }),
+    body: JSON.stringify({ name: named?.name }),
   }).catch((e) => {
     console.error(`Couldn't reach ${base}: ${e instanceof Error ? e.message : e}`);
     process.exit(1);
@@ -166,18 +195,21 @@ async function init(o: Record<string, string | boolean>) {
       else appendFileSync(envFile, (cur.endsWith("\n") || cur === "" ? "" : "\n") + line);
     } else writeFileSync(envFile, line);
   }
-  const gitignored = (() => {
-    try { return /(^|\n)\s*\.env(\*|\.local|\.\*)?\s*(\n|$)/.test(readFileSync(resolve(".gitignore"), "utf8")); } catch { return false; }
-  })();
+  const kept = write ? keepOutOfGit(envFile) : null;
+  const created = `Created test store "${json.name}" (${json.store_id})`;
+  const saved = write ? ` and saved COMMERCEFORAI_API_KEY to ${envFile.split("/").pop()}${ignoreNote(kept!)}` : `\n  API key: ${json.api_key}`;
+  const rename = `Shoppers will see the store name "${json.name}"${named?.from ? ` (from ${named.from})` : ""}. To change it: commerce.store.update({ name: "..." }), or in the dashboard.`;
 
   const sc = template ? scaffold(template as Template) : null;
   const tell = tellUser(NEW_STORE)!;
   if (o.json) {
     console.log(JSON.stringify({
-      ok: true, store_id: json.store_id, mode: json.mode, api_key: json.api_key,
+      ok: true, store_id: json.store_id, name: json.name, mode: json.mode,
+      // The key is a secret and it's in env_file: print it only when it isn't saved anywhere, or when asked to.
+      ...(!write || o.print ? { api_key: json.api_key } : {}),
       // The claim link logs whoever opens it in as the owner: have the user run `npx commerceforai claim` rather than showing it.
       claim_url: json.claim_url, claim_command: cmd("npx commerceforai claim"), go_live_command: cmd("npx commerceforai go-live"),
-      env_file: write ? envFile : null, docs: "https://commerceforai.com/llms.txt",
+      env_file: write ? envFile : null, env_var: "COMMERCEFORAI_API_KEY", ...(kept ? { gitignore: kept.gitignore } : {}), ...(kept?.warning ? { warnings: [kept.warning] } : {}), docs: "https://commerceforai.com/llms.txt",
       test_purchase: `${cmd("npx commerceforai test-order")} (no browser; Stripe's hosted checkout doesn't run headless)`,
       tell_user: cmd(oneLine(tell)), ...(sc ? { template: sc } : {}),
       ...(theme?.ok ? { theme: { name: theme.name, dir: theme.dir, files: theme.files, next_steps: theme.nextSteps } } : {}),
@@ -187,7 +219,8 @@ async function init(o: Record<string, string | boolean>) {
   if (theme?.ok) {
     console.log(`
 ✓ Created a "${theme.name}" store in ${theme.shown} (${theme.files} files)
-✓ Created test store "${json.name}" (${json.store_id})${write ? ` and saved COMMERCEFORAI_API_KEY to ${envFile.split("/").pop()}` : `\n  API key: ${json.api_key}`}
+✓ ${created}${saved}
+  ${rename}
 
 Next:
   ${theme.nextSteps.join("\n  ")}
@@ -202,13 +235,14 @@ ${cmd(tellUserBlock(tell))}
     return;
   }
   if (sc) {
-    printScaffold(sc, `Created test store "${json.name}" (${json.store_id})${write ? ` and saved COMMERCEFORAI_API_KEY to ${envFile.split("/").pop()}` : `\n  API key: ${json.api_key}`}`, cmd);
+    printScaffold(sc, `${created}${saved}\n  ${rename}`, cmd);
     console.log(cmd(tellUserBlock(tell)) + "\n");
     return;
   }
   console.log(`
-✓ Created test store "${json.name}" (${json.store_id})
-${write ? `✓ Saved COMMERCEFORAI_API_KEY to ${envFile}` : `  API key: ${json.api_key}`}${write && !gitignored ? `\n! Add ${envFile.split("/").pop()} to .gitignore so the key isn't committed` : ""}
+✓ ${created}
+  ${rename}
+${write ? `✓ Saved COMMERCEFORAI_API_KEY to ${envFile}${ignoreNote(kept!)}` : `  API key: ${json.api_key}`}
 
 Test mode is free forever.
 
@@ -271,7 +305,7 @@ function setupTheme(name: string, dirArg: string): ThemeSetup {
 // ---------- --template nextjs ----------
 
 type Template = "nextjs" | "astro";
-type Scaffold = { ok: boolean; template: Template; base: string; created: string[]; skipped: string[]; install_command: string | null; open: string; next_steps?: string[]; error?: string };
+type Scaffold = { ok: boolean; template: Template; base: string; created: string[]; skipped: string[]; install_command: string | null; open: string; next_steps?: string[]; /** Astro: the site layout the shop sits in, if we found one. */ layout?: string | null; error?: string };
 
 function scaffold(template: Template): Scaffold {
   const fail = (error: string): Scaffold => ({ ok: false, template, base: "", created: [], skipped: [], install_command: null, open: "", error });
@@ -286,23 +320,46 @@ function scaffold(template: Template): Scaffold {
   const from = fileURLToPath(new URL(`../templates/${template}/`, import.meta.url));
   const created: string[] = [], skipped: string[] = [];
   const walk = (dir: string): string[] => readdirSync(dir).flatMap((f) => statSync(join(dir, f)).isDirectory() ? walk(join(dir, f)) : [join(dir, f)]);
+  // Astro: sit inside the site's own layout when it's clear which one that is. Otherwise the shop brings a bare page.
+  const layouts = resolve("src/layouts");
+  const layout = template === "astro" && existsSync(layouts)
+    ? pickAstroLayout(readdirSync(layouts).filter((f) => f.endsWith(".astro")).map((file) => ({ file, source: readFileSync(join(layouts, file), "utf8") }))) : null;
   for (const file of walk(from)) {
-    const rel = relative(from, file);
+    const rel = relative(from, file).split("\\").join("/");
+    if (layout && rel === "src/layouts/ShopDocument.astro") continue;
     const to = resolve(base, rel);
     const shown = relative(process.cwd(), to);
     if (existsSync(to)) { skipped.push(shown); continue; }
     mkdirSync(dirname(to), { recursive: true });
-    writeFileSync(to, readFileSync(file));
+    writeFileSync(to, layout && rel === "src/layouts/Shop.astro" ? useAstroLayout(readFileSync(file, "utf8"), layout) : readFileSync(file));
     created.push(shown);
   }
+  // Files kept from an older starter don't have the links, variables or handles, so only say how to get the new one.
+  const steps = (link: string, css: string) => created.length && skipped.length
+    ? ["Some shop files were already here and were kept. If they're from an older version of this starter, the new files may not work with them. For the new version, move the old ones away and run this again."]
+    : [`Put <ShopLink /> and <CartLink /> (from ${link}) in your header. The shop's own small bar then hides itself.`,
+    `Match your brand: set --cfa-accent and the other variables listed at the top of ${css} in your own CSS. Font, text colour and background already come from your site.`,
+    "Give each product a handle, like metadata: { handle: \"trail-tee\" }, so its address (/shop/trail-tee) stays the same when you go live. Product IDs change.",
+  ];
   const pm = existsSync(resolve("pnpm-lock.yaml")) ? "pnpm add" : existsSync(resolve("yarn.lock")) ? "yarn add" : existsSync(resolve("bun.lockb")) || existsSync(resolve("bun.lock")) ? "bun add" : "npm install";
   if (template === "astro") {
     // The shop renders on the server (it reads live stock and creates checkouts), so Astro needs an adapter.
     const adapter = Object.keys(deps).find((d) => /^@astrojs\/(node|vercel|netlify|cloudflare)$/.test(d));
     return { ok: true, template, base: ".", created, skipped, install_command: deps.commerceforai ? null : `${pm} commerceforai`, open: "http://localhost:4321/shop",
-      next_steps: adapter ? [] : ["Add a server adapter so the shop can render on demand: `npx astro add node` (or vercel, netlify, cloudflare for your host)."] };
+      layout: layout ? `src/layouts/${layout.file}` : null,
+      next_steps: [
+        ...(adapter ? [] : ["Add a server adapter so the shop can render on demand: `npx astro add node` (or vercel, netlify, cloudflare for your host)."]),
+        // Without this, Astro's Node server takes its own address for localhost and refuses every form as cross-site (403).
+        ...(!adapter || adapter === "@astrojs/node" ? ["With the Node adapter, tell Astro your domain before you go live, or adding to the cart fails with a 403. In astro.config.mjs: security: { allowedDomains: [{ hostname: \"your-domain.com\" }] }"] : []),
+        ...(skipped.includes("src/layouts/Shop.astro") ? [] : [layout
+          ? `The shop sits inside src/layouts/${layout.file}. If that's the wrong layout, change the import at the top of src/layouts/Shop.astro.`
+          : "The shop has a bare page of its own, because it wasn't clear which layout is your site's. To put it inside your site, change one line at the top of src/layouts/Shop.astro: import Layout from \"./YourLayout.astro\";"]),
+        ...steps("src/components", "src/styles/shop.css"),
+      ] };
   }
-  return { ok: true, template: "nextjs", base: base || ".", created, skipped, install_command: deps.commerceforai ? null : `${pm} commerceforai`, open: "http://localhost:3000/shop" };
+  const at = base ? `${base}/app/shop` : "app/shop";
+  return { ok: true, template: "nextjs", base: base || ".", created, skipped, install_command: deps.commerceforai ? null : `${pm} commerceforai`, open: "http://localhost:3000/shop",
+    next_steps: steps(`${at}/links`, `${at}/shop.css`) };
 }
 
 function printScaffold(sc: Scaffold, first: string, cmd: (text: string) => string) {
@@ -595,8 +652,9 @@ async function exportStore(o: Record<string, string | boolean>) {
     ["returns", () => all("/v1/returns", "cursor")],
     ["collections", () => all("/v1/collections", "none")],
     ["discounts", () => all("/v1/discounts", "none")],
-    ["subscriptions", () => all("/v1/subscriptions", "none")],
-    ["gift_cards", () => all("/v1/gift_cards", "none")],
+    ["subscriptions", () => all("/v1/subscriptions", "cursor")],
+    ["gift_cards", () => all("/v1/gift_cards", "cursor")],
+    ["draft_orders", () => all("/v1/draft_orders", "cursor")],
   ];
   for (const [name, load] of parts) {
     const data = await load();

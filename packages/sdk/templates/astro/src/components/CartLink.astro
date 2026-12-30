@@ -1,0 +1,18 @@
+---
+// For your own header: <CartLink />, which reads "Cart (2)". Takes class and any other link attributes.
+// Once it's in your header, the shop's own small bar hides itself. The number comes from a cookie, so static pages work.
+import type { HTMLAttributes } from "astro/types";
+type Props = Omit<HTMLAttributes<"a">, "href">;
+const { class: className, ...rest } = Astro.props;
+---
+<a {...rest} href="/shop/cart" class:list={["cfa-cart-link", className]}><slot>Cart</slot><span data-cfa-count></span></a>
+
+<script>
+  const show = () => {
+    const count = Number(document.cookie.match(/(?:^|; )shop_count=(\d+)/)?.[1] ?? 0);
+    for (const el of document.querySelectorAll("[data-cfa-count]")) el.textContent = count ? ` (${count})` : "";
+  };
+  show();
+  for (const e of ["focus", "pageshow"]) addEventListener(e, show);
+  document.addEventListener("astro:page-load", show);
+</script>

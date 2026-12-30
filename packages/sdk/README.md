@@ -26,7 +26,17 @@ Every method returns `{ data, error }`. All money is an integer in cents.
 ```bash
 npx commerceforai init                     # free test store, no sign-up; saves COMMERCEFORAI_API_KEY to .env.local
 npx commerceforai init --template nextjs   # Next.js App Router: also adds /shop (grid, product pages, cart, checkout)
+npx commerceforai init --template astro    # the same for Astro
 ```
+
+The shop sits inside your site's own layout and uses its font, text colour and background. To finish it:
+
+- Put `<ShopLink />` and `<CartLink />` in your header (Next.js: `app/shop/links`, Astro: `src/components`). The shop's own small bar then hides itself.
+- Match your brand with CSS variables in your own stylesheet, all optional: `--cfa-accent` (buttons), `--cfa-button-text`, `--cfa-muted`, `--cfa-border`, `--cfa-radius`, `--cfa-width`, `--cfa-gutter`.
+- Give each product a handle, `metadata: { handle: "trail-tee" }`. Its page is then `/shop/trail-tee`, which stays the same when you go live. Product IDs change.
+
+`init` keeps the API key out of git and names the store from your project (`--name` sets it; `commerce.store.update({ name })` changes it later).
+With `--json` the key isn't printed, because it's in the file; add `--print` to include it.
 
 Products with sizes or colors are variants:
 

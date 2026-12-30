@@ -1,38 +1,59 @@
 ---
 export const prerender = false;
 import Shop from "../../layouts/Shop.astro";
-import { commerce, customFields, money, per } from "../../lib/commerce";
+import ProductImage from "../../components/ProductImage.astro";
+import { customFields, findProduct, inStock, money, per, stockNote } from "../../lib/commerce";
 
-const { data: p } = await commerce.products.get(Astro.params.id!);
-if (!p || !p.active) return new Response("Not found", { status: 404 });
-const variants = p.variants.filter((v) => v.active);
-const buyable = variants.filter((v) => v.inventory.available === null || v.inventory.available > 0);
-const cheapest = [...variants].sort((a, b) => a.price - b.price)[0];
+// [id] is the product's handle (metadata.handle) or its ID.
+const { product: p, error } = await findProduct(Astro.params.id ?? "");
+if (error) console.error("CommerceForAI: couldn't load a product:", error.message);
+if (!p) Astro.response.status = error ? 503 : 404;
+const variants = p?.variants.filter((v) => v.active) ?? [];
+const buyable = variants.filter(inStock);
+const [first] = variants;
+const cheapest = first && variants.reduce((a, b) => (b.price < a.price ? b : a), first);
+const samePrice = variants.every((v) => v.price === cheapest?.price && per(v.recurring) === per(cheapest.recurring));
+const only = variants.length === 1 ? first : undefined;
 ---
-<Shop title={p.name}>
-  <div class="cfa-detail">
-    {p.images[0] ? <img src={p.images[0]} alt={p.name} class="cfa-image" /> : <div class="cfa-placeholder" />}
-    <div>
-      <h1 class="cfa-h1">{p.name}</h1>
-      <p class="cfa-price">{new Set(variants.map((v) => v.price)).size > 1 ? "From " : ""}{money(cheapest?.price ?? 0, cheapest?.currency)}{per(cheapest?.recurring)}</p>
-      {p.description && <p class="cfa-muted">{p.description}</p>}
-      <form method="post" action="/shop/cart">
-        <input type="hidden" name="action" value="add" />
-        {variants.length > 1 ? (
-          <label class="cfa-field">Option
-            <select name="variant_id">
-              {variants.map((v) => {
-                const soldOut = v.inventory.available !== null && v.inventory.available <= 0;
-                return <option value={v.id} disabled={soldOut} selected={v.id === buyable[0]?.id}>{v.name} · {money(v.price, v.currency)}{per(v.recurring)}{soldOut ? " (sold out)" : ""}</option>;
-              })}
-            </select>
-          </label>
-        ) : <input type="hidden" name="variant_id" value={variants[0]?.id ?? ""} />}
-        {customFields(p).map((f) => <label class="cfa-field">{f}<input name={`property:${f}`} maxlength="120" required /></label>)}
-        <label class="cfa-field">Quantity <input type="number" name="quantity" min="1" max="99" value="1" /></label>
-        <button class="cfa-button" disabled={!buyable.length}>{buyable.length ? "Add to cart" : "Sold out"}</button>
-        {variants.some((v) => v.recurring) && <p class="cfa-muted">Subscriptions renew automatically, shipping included in each charge, until you cancel.</p>}
-      </form>
+<Shop title={p?.name ?? "Product not found"}>
+  {error ? <p class="cfa-alert" role="alert">We can't show this product right now. Please try again in a minute.</p>
+  : !p || !cheapest ? (
+    <div class="cfa-empty">
+      <h1 class="cfa-h1">We couldn't find that product</h1>
+      <p>The link may be old, or it may not be sold any more.</p>
+      <a href="/shop" class="cfa-button">See all products</a>
     </div>
-  </div>
+  ) : (
+    <div class="cfa-detail">
+      <div class="cfa-images">
+        {p.images.length ? p.images.slice(0, 7).map((src, i) => <ProductImage src={src} name={p.name} alt={i ? `${p.name}, picture ${i + 1}` : p.name} />) : <ProductImage name={p.name} />}
+      </div>
+      <div class="cfa-info">
+        <h1 class="cfa-h1">{p.name}</h1>
+        <p class="cfa-price">{samePrice ? "" : "From "}{money(cheapest.price, cheapest.currency)}{per(cheapest.recurring)}</p>
+        {p.description && <p class="cfa-text">{p.description}</p>}
+        {!buyable.length ? <p class="cfa-stock">Sold out</p> : (
+          <form method="post" action="/shop/cart" class="cfa-form">
+            <input type="hidden" name="action" value="add" />
+            {only ? (
+              <>
+                <input type="hidden" name="variant_id" value={only.id} />
+                {stockNote(only) && <p class="cfa-stock">{stockNote(only)}</p>}
+              </>
+            ) : (
+              <label class="cfa-field">{Object.keys(first?.options ?? {}).join(" / ") || "Option"}
+                <select name="variant_id">
+                  {variants.map((v) => <option value={v.id} disabled={!inStock(v)} selected={v.id === buyable[0]?.id}>{[v.name, samePrice ? "" : money(v.price, v.currency) + per(v.recurring), stockNote(v)].filter(Boolean).join(" · ")}</option>)}
+                </select>
+              </label>
+            )}
+            {customFields(p).map((f) => <label class="cfa-field">{f}<input name={`property:${f}`} maxlength="120" required /></label>)}
+            <label class="cfa-field">Quantity <input type="number" name="quantity" min="1" max={Math.min(99, only?.inventory.available ?? 99)} value="1" class="cfa-number" /></label>
+            <button class="cfa-button" data-busy="Adding…">Add to cart</button>
+          </form>
+        )}
+        {variants.some((v) => v.recurring) && <p class="cfa-small">Subscriptions renew automatically, shipping included in each charge, until you cancel.</p>}
+      </div>
+    </div>
+  )}
 </Shop>

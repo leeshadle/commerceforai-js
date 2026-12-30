@@ -71,6 +71,8 @@ export function VariantPicker({ variants, fields, children }: { variants: Varian
           <input name={`property:${f}`} maxLength={120} required className="mt-2 block h-11 w-full border border-line bg-transparent px-3 text-ink outline-none focus:border-ink" />
         </label>
       ))}
+      {variant && variant.inventory.available !== null && variant.inventory.available > 0 && variant.inventory.available <= 5
+        ? <p className="label text-[12px] text-ink">Only {variant.inventory.available} left</p> : null}
       <input type="hidden" name="variant_id" value={variant?.id ?? ""} />
       <input type="hidden" name="quantity" value="1" />
       <button className="btn btn-outline w-full" disabled={!buyable}>

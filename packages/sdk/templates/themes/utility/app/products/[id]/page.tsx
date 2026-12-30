@@ -15,7 +15,7 @@ export default function ProductPage({ params }: { params: Promise<{ id: string }
 
 async function Product({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const p = await getProduct(id);
+  const p = await getProduct(decodeURIComponent(id));
   if (!p) notFound();
   const variants = p.variants.filter((v) => v.active);
   // The gallery is a strip of three equal tiles; pad with the first image so the rhythm holds.

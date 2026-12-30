@@ -1,26 +1,29 @@
 ---
 export const prerender = false;
 import Shop from "../../layouts/Shop.astro";
-import { commerce, money, per } from "../../lib/commerce";
+import ProductImage from "../../components/ProductImage.astro";
+import { inStock, listProducts, money, per, productPath } from "../../lib/commerce";
 
-const { data, error } = await commerce.products.list({ active: true, limit: 100 });
-const products = (data?.data ?? []).filter((p) => p.variants.some((v) => v.active));
+const { products, error } = await listProducts();
+if (error) console.error("CommerceForAI: couldn't list products:", error.message);
 ---
-<Shop>
-  {error && <p class="cfa-alert">{error.message}</p>}
-  {products.length ? (
+<Shop title="Shop">
+  <h1 class="cfa-h1">Shop</h1>
+  {error ? <p class="cfa-alert" role="alert">We can't show the products right now. Please try again in a minute.</p>
+  : !products.length ? <p class="cfa-text cfa-muted">No products yet.</p>
+  : (
     <div class="cfa-grid">
       {products.map((p) => {
         const active = p.variants.filter((v) => v.active);
         const cheapest = active.reduce((a, b) => (b.price < a.price ? b : a));
         return (
-        <a href={`/shop/${p.id}`} class="cfa-card">
-          {p.images[0] ? <img src={p.images[0]} alt={p.name} class="cfa-image" loading="lazy" /> : <div class="cfa-placeholder" />}
-          <p class="cfa-title">{p.name}</p>
-          <p class="cfa-price">{active.some((v) => v.price !== cheapest.price) ? "From " : ""}{money(cheapest.price, cheapest.currency)}{per(cheapest.recurring)}</p>
-        </a>
+          <a href={productPath(p)} class="cfa-card">
+            <ProductImage src={p.images[0]} name={p.name} alt="" />
+            <p class="cfa-title">{p.name}</p>
+            <p class="cfa-price">{active.some((v) => v.price !== cheapest.price) ? "From " : ""}{money(cheapest.price, cheapest.currency)}{per(cheapest.recurring)}{active.some(inStock) ? "" : " · Sold out"}</p>
+          </a>
         );
       })}
     </div>
-  ) : <p class="cfa-empty">No products yet.</p>}
+  )}
 </Shop>

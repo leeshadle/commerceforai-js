@@ -239,7 +239,7 @@ export interface Order {
   shipments: Shipment[];
   /** unshipped, partial (some items are in packages) or shipped. */
   fulfillment_status: "unshipped" | "partial" | "shipped";
-  /** Items not in a package yet (empty once the order has shipped). */
+  /** Items still to ship: not in a package yet, and not put back in stock by a refund. */
   unshipped_items: { variant_id: string; quantity: number }[];
   /** When the last package was delivered; null until every package has been. */
   delivered_at: string | null;
@@ -268,6 +268,8 @@ export interface Store {
   name: string;
   currency: string;
   mode: "test" | "live";
+  /** The page where customers see their orders and subscriptions (they sign in by email link). */
+  customer_account_url?: string;
   tax_enabled: boolean;
   /** This test store's live version (null until Go live, or once it's deleted). */
   live_store_id?: string | null;
@@ -666,9 +668,12 @@ export interface Subscription {
 }
 
 export interface OrderEditParams {
-  remove?: { variant_id: string; quantity: number }[];
+  /** line: the item's position in order.items (from 0), when the same variant is on the order more than once. */
+  remove?: { variant_id: string; quantity: number; line?: number }[];
   /** Swap a variant for another (e.g. a different size). quantity defaults to every unshipped unit. */
-  replace?: { variant_id: string; with_variant_id: string; quantity?: number }[];
+  replace?: { variant_id: string; with_variant_id: string; quantity?: number; line?: number }[];
+  /** Correct text the customer typed, e.g. [{ line: 0, properties: { "Pet name": "Fern" } }]. Only the keys given change. */
+  set_properties?: { line: number; properties: Record<string, string> }[];
   add?: { variant_id: string; quantity: number }[];
   shipping_address?: Address;
   email?: string;

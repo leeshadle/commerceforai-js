@@ -1,0 +1,33 @@
+---
+export const prerender = false;
+import Shop from "../../layouts/Shop.astro";
+import { lookUpOrder, money, store } from "../../lib/commerce";
+import { orderStatus } from "../../lib/cart";
+
+const { accountUrl } = await store();
+const { order, error } = Astro.request.method === "POST" ? await lookUpOrder(await Astro.request.formData()) : { order: null, error: null };
+---
+<Shop title="Find an order">
+  <div class="cfa-order">
+    <h1 class="cfa-h1">Find an order</h1>
+    <p>Enter your order number and the email you used at checkout. Both are in your confirmation email.</p>
+    {error && <p class="cfa-alert" role="alert">{error}</p>}
+    {order && (
+      <div role="status" class="cfa-found">
+        <h2 class="cfa-h2">Order #{order.number}: {orderStatus(order)}</h2>
+        <ul class="cfa-rows">
+          {order.items.map((i) => <li>{i.quantity} × {i.product_name}{i.variant_name === "Default" ? "" : ` (${i.variant_name})`}</li>)}
+          <li><strong>Total</strong><strong>{money(order.total, order.currency)}</strong></li>
+          {order.shipments.filter((s) => s.tracking_number).map((s) => <li><span>Shipped{s.carrier ? ` with ${s.carrier}` : ""}</span>{s.tracking_url ? <a href={s.tracking_url} class="cfa-link">{s.tracking_number}</a> : <span>{s.tracking_number}</span>}</li>)}
+        </ul>
+        {order.tracking_page_url && <p><a href={order.tracking_page_url} class="cfa-link">Track this order</a></p>}
+      </div>
+    )}
+    <form method="post" class="cfa-form cfa-lookup">
+      <label class="cfa-field">Order number <input name="number" inputmode="numeric" placeholder="1001" required /></label>
+      <label class="cfa-field">Email <input name="email" type="email" autocomplete="email" required /></label>
+      <button class="cfa-button" data-busy="Looking…">Find order</button>
+    </form>
+    {accountUrl && <p class="cfa-small">Or <a href={accountUrl} class="cfa-link">see all your orders</a> with a sign-in link sent to your email.</p>}
+  </div>
+</Shop>

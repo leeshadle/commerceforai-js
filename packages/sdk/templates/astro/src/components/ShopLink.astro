@@ -1,0 +1,6 @@
+---
+// For your own header: <ShopLink />. Takes class and any other link attributes.
+import type { HTMLAttributes } from "astro/types";
+type Props = Omit<HTMLAttributes<"a">, "href">;
+---
+<a {...Astro.props} href="/shop"><slot>Shop</slot></a>

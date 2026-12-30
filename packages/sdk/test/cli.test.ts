@@ -1,6 +1,6 @@
 /** Runs the built CLI (dist; build first) against a stand-in API. */
-import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -17,6 +17,7 @@ let server: Server, base: string, dir: string;
 /** "METHOD /path" → body, or a status number. */
 let routes: Record<string, unknown>;
 let agents: (string | undefined)[];
+let bodies: unknown[];
 
 const goLive = (extra: object = {}) => ({
   status: "not_live", taking_payments: false, live_store_id: null, test_key_maybe_in_use: false, dashboard_url: DASH,
@@ -28,6 +29,7 @@ const order = { order: { number: 1001, id: "ord_1", status: "paid", total: 2500,
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "cfa-cli-"));
   agents = [];
+  bodies = [];
   routes = {
     "POST /sandbox/stores": { store_id: "store_1", name: "Shop", mode: "test", api_key: KEY, claim_url: "https://dash.example/claim" },
     "GET /v1/store": { id: "store_1", name: "Shop", mode: "test", live_store_id: null },
@@ -39,6 +41,8 @@ beforeEach(async () => {
   };
   server = createServer((req, res) => {
     agents.push(req.headers["user-agent"]);
+    let sent = "";
+    req.on("data", (d) => (sent += d)).on("end", () => { if (sent) bodies.push(JSON.parse(sent)); });
     const body = routes[`${req.method} ${req.url!.split("?")[0]}`] ?? 404;
     res.writeHead(typeof body === "number" ? body : 200, { "content-type": "application/json" });
     res.end(JSON.stringify(typeof body === "number" ? { error: { type: "not_found", message: "Unknown path" } } : body));
@@ -73,6 +77,47 @@ describe("init", () => {
     expect(readFileSync(join(dir, "keys/shop.env"), "utf8")).toBe(`COMMERCEFORAI_API_KEY=${KEY}\n`);
     expect(out).toContain("npx commerceforai go-live --save-to keys/shop.env");
     expect((await run(["status", "--save-to", "keys/shop.env"], null)).code).toBe(0);
+  });
+  it("--json leaves the API key out when it's saved to a file, and has it when it isn't or when asked", async () => {
+    const first = await run(["init", "--json"], null);
+    expect(first.out).not.toContain(KEY);
+    expect(JSON.parse(first.out)).toMatchObject({ ok: true, env_var: "COMMERCEFORAI_API_KEY", env_file: expect.stringMatching(/\.env\.local$/) });
+    expect(readFileSync(join(dir, ".env.local"), "utf8")).toContain(KEY);
+    expect(JSON.parse((await run(["init", "--json", "--no-write"], null)).out).api_key).toBe(KEY);
+    expect(JSON.parse((await run(["init", "--json", "--force", "--print"], null)).out).api_key).toBe(KEY);
+  });
+  it("adds the key file to .gitignore when nothing covers it, once, and leaves it alone when something does", async () => {
+    writeFileSync(join(dir, ".gitignore"), ".env\n.env.production");
+    expect((await run(["init"], null)).out).toContain("(added to .gitignore)");
+    const after = readFileSync(join(dir, ".gitignore"), "utf8");
+    expect(after).toMatch(/^\.env\n\.env\.production\n[\s\S]*\n\/\.env\.local\n$/);
+    expect(JSON.parse((await run(["init", "--force", "--json"], null)).out).gitignore).toBe("ok");
+    expect(readFileSync(join(dir, ".gitignore"), "utf8")).toBe(after);
+  });
+  it("warns when git already tracks the key file", async () => {
+    writeFileSync(join(dir, ".env.local"), "A=1\n");
+    for (const args of [["init", "-q"], ["add", "-f", ".env.local"]]) execFileSync("git", args, { cwd: dir });
+    const j = JSON.parse((await run(["init", "--json"], null)).out);
+    expect(j).toMatchObject({ gitignore: "not_ignored", warnings: [expect.stringContaining("git rm --cached")] });
+  });
+  it("names the store from the project and says how to change it", async () => {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "third-bell" }));
+    const { out } = await run(["init"], null);
+    expect(bodies.at(-1)).toEqual({ name: "Third Bell" });
+    expect(out).toContain("commerce.store.update({ name:");
+  });
+  it("--template astro sits inside the site's layout; without one it brings a page and says which line to change", async () => {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: { astro: "7", "@astrojs/node": "1" } }));
+    let j = JSON.parse((await run(["init", "--template", "astro", "--json"], null)).out);
+    expect(j.template).toMatchObject({ layout: null, created: expect.arrayContaining(["src/layouts/ShopDocument.astro"]) });
+    expect(j.template.next_steps.join()).toContain("src/layouts/Shop.astro");
+    rmSync(join(dir, "src"), { recursive: true });
+    mkdirSync(join(dir, "src/layouts"), { recursive: true });
+    writeFileSync(join(dir, "src/layouts/Layout.astro"), "<html><body><slot /></body></html>");
+    j = JSON.parse((await run(["init", "--template", "astro", "--json"], null)).out);
+    expect(j.template.layout).toBe("src/layouts/Layout.astro");
+    expect(j.template.created).not.toContain("src/layouts/ShopDocument.astro");
+    expect(readFileSync(join(dir, "src/layouts/Shop.astro"), "utf8")).toContain('from "./Layout.astro"');
   });
   it("--template on an existing key asks the API, and says nothing once the store takes payments", async () => {
     writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: { next: "16" } }));

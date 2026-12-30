@@ -1,0 +1,6 @@
+---
+// A product's picture, or its first letter until it has one.
+interface Props { src?: string; name: string; alt?: string }
+const { src, name, alt = name } = Astro.props;
+---
+{src ? <img src={src} alt={alt} class="cfa-image" /> : <span class="cfa-image cfa-letter" aria-hidden="true">{name.trim().slice(0, 1)}</span>}

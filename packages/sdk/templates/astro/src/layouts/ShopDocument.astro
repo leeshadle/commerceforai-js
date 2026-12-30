@@ -1,0 +1,22 @@
+---
+// A bare page, used only while the shop has no layout of yours to sit in. See Shop.astro to swap it.
+import { store } from "../lib/commerce";
+
+interface Props { title: string }
+const { title } = Astro.props;
+const { name } = await store();
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{`${title} · ${name}`}</title>
+  </head>
+  <body><main><slot /></main></body>
+</html>
+
+<style>
+  html { color-scheme: light dark; }
+  body { margin: 0; font: 17px/1.55 system-ui, sans-serif; }
+</style>

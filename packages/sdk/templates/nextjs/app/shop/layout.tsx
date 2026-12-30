@@ -1,25 +1,15 @@
 import Link from "next/link";
-import { Suspense } from "react";
-import { readCart } from "./cart-cookie";
+import { CartLink, ShopLink } from "./links";
 import "./shop.css";
 
-// Pages read cookies and live data, so each wraps its content in <Suspense> (works with or without cacheComponents).
-async function CartCount() {
-  const count = (await readCart()).reduce((n, l) => n + l.quantity, 0);
-  return <>{count ? ` (${count})` : ""}</>;
-}
-
+// Sits inside your site's own layout, header and footer. Colours, corners and widths: the list at the top of shop.css.
 export default function ShopLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="cfa-page"><div className="cfa-shell">
-      <nav className="cfa-nav">
-        <Link href="/shop" className="cfa-brand">Shop</Link>
-        <div className="cfa-links">
-          <Link href="/shop/orders">Find an order</Link>
-          <Link href="/shop/cart">Cart<Suspense fallback={null}><CartCount /></Suspense></Link>
-        </div>
-      </nav>
+    <div className="cfa-shop">
+      {/* Hides itself once <CartLink /> from ./links is in your own header. */}
+      <nav className="cfa-bar" aria-label="Shop"><ShopLink>All products</ShopLink><CartLink /></nav>
       {children}
-    </div></div>
+      <p className="cfa-foot"><Link href="/shop/orders">Find an order</Link></p>
+    </div>
   );
 }

@@ -202,6 +202,10 @@ class Checkouts extends Resource {
   get(id: string) {
     return this.client.request<Checkout>("GET", `/v1/checkouts/${encodeURIComponent(id)}`);
   }
+  /** End an unpaid checkout now, so the stock it holds goes back on sale. Fails with `conflict` if it was just paid. */
+  expire(id: string) {
+    return this.client.request<Checkout>("POST", `/v1/checkouts/${encodeURIComponent(id)}/expire`);
+  }
 }
 
 class Orders extends Resource {
@@ -219,7 +223,8 @@ class Orders extends Resource {
   }
   /** Mark shipped. Calling again updates tracking. */
   /**
-   * Change a paid order before it ships: swap an item (replace), remove or add items, or fix the address or email.
+   * Change a paid order before it ships: swap an item (replace), remove or add items, correct text the customer typed
+   * (set_properties), or fix the address or email.
    * Taking something off refunds its share of what was charged. A change that costs more is refused unless
    * waive_difference is true. Affected print-on-demand orders are cancelled at the provider and sent again; if the
    * provider won't cancel, nothing changes. dry_run returns what would happen.

@@ -1,73 +1,102 @@
 ---
 export const prerender = false;
 import Shop from "../../layouts/Shop.astro";
-import { commerce, money, per } from "../../lib/commerce";
-import { addLine, CHECKOUT, formProperties, lineKey, readCart, writeCart } from "../../lib/cart";
+import ProductImage from "../../components/ProductImage.astro";
+import { commerce, endCheckout, listProducts, money, openCheckout, per, productPath } from "../../lib/commerce";
+import { addLine, cartView, CHECKOUT, checkoutProblem, formProperties, lineKey, problemText, readCart, sameItems, writeCart } from "../../lib/cart";
+
+const cart = readCart(Astro.cookies);
+const open = cart.length ? await openCheckout(Astro.cookies.get(CHECKOUT)?.value) : null;
+const holding = !!open && sameItems(cart, open.items);
 
 // Forms on these pages post here: add, set a quantity, or check out.
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const action = String(form.get("action") ?? "");
   const variant_id = String(form.get("variant_id") ?? "");
-  const cart = readCart(Astro.cookies);
   if (action === "add" && variant_id) {
-    const quantity = Math.max(1, Math.min(99, Number(form.get("quantity") ?? 1) || 1));
+    const quantity = Math.max(1, Math.min(99, Math.floor(Number(form.get("quantity") ?? 1)) || 1));
     const properties = formProperties(form);
     writeCart(Astro.cookies, addLine(cart, { variant_id, quantity, ...(properties ? { properties } : {}) }));
-    return Astro.redirect("/shop/cart", 303);
+    await endCheckout(Astro.cookies.get(CHECKOUT)?.value);
   }
   if (action === "set") {
-    const quantity = Math.max(0, Math.min(99, Number(form.get("quantity") ?? 0) || 0));
-    writeCart(Astro.cookies, cart.map((l) => (lineKey(l) === String(form.get("line") ?? "") ? { ...l, quantity } : l)));
-    return Astro.redirect("/shop/cart", 303);
+    const quantity = Math.max(0, Math.min(99, Math.floor(Number(form.get("quantity") ?? 0)) || 0));
+    const key = String(form.get("line") ?? "");
+    writeCart(Astro.cookies, cart.map((l) => (lineKey(l) === key ? { ...l, quantity } : l)));
+    if (cart.some((l) => lineKey(l) === key && l.quantity !== quantity)) await endCheckout(Astro.cookies.get(CHECKOUT)?.value);
   }
   if (action === "checkout" && cart.length) {
+    // Back from Stripe without paying, same cart: that checkout still holds the stock, so reopen it. A second one
+    // would find the last item taken, by this same shopper.
+    if (open && holding) return Astro.redirect(open.url, 303);
     // Stock is held while the customer pays on Stripe's page.
-    const origin = Astro.url.origin;
+    const origin = Astro.request.headers.get("origin") ?? Astro.url.origin;
     const { data, error } = await commerce.checkouts.create({ items: cart, success_url: `${origin}/shop/thanks`, cancel_url: `${origin}/shop/cart` });
-    if (error || !data?.url) return Astro.redirect(`/shop/cart?error=${encodeURIComponent(error?.message ?? "Checkout isn't available right now")}`, 303);
+    if (error || !data?.url) {
+      console.error("CommerceForAI: checkout failed:", error?.type, error?.message); // The shopper gets plain words instead.
+      return Astro.redirect(`/shop/cart?${checkoutProblem(error)}`, 303);
+    }
     Astro.cookies.set(CHECKOUT, data.id, { httpOnly: true, sameSite: "lax", secure: import.meta.env.PROD, path: "/", maxAge: 60 * 60 * 24 });
     return Astro.redirect(data.url, 303);
   }
   return Astro.redirect("/shop/cart", 303);
 }
 
-const cart = readCart(Astro.cookies);
-const { data: list } = cart.length ? await commerce.products.list({ active: true, limit: 100 }) : { data: null };
-const lines = cart.map((l) => {
-  for (const p of list?.data ?? []) {
-    const v = p.variants.find((x) => x.id === l.variant_id);
-    if (v) return { ...l, name: v.name === "Default" ? p.name : `${p.name} · ${v.name}`, price: v.price, currency: v.currency, recurring: v.recurring };
-  }
-  return null;
-}).filter((l) => l !== null);
-const total = lines.reduce((n, l) => n + l.price * l.quantity, 0);
-const error = Astro.url.searchParams.get("error");
+// Names, prices and stock are read now: the cart cookie holds only variant ids, quantities and the customer's text.
+const { products, error } = cart.length ? await listProducts() : { products: [], error: null };
+const { lines, blocked, subtotal, currency, renews } = cartView(cart, products, holding);
+const query = Astro.url.searchParams;
+const about = lines.find((l) => l.variant_id === query.get("item"))?.product?.name;
+const problem = problemText(query.get("problem"), about, Number(query.get("left")) || 0);
+const minutes = open ? `${open.minutes} ${open.minutes === 1 ? "minute" : "minutes"}` : "";
+const heldEarlier = open && !holding && lines.some((l) => l.note && open.items.some((i) => i.variant_id === l.variant_id));
 ---
 <Shop title="Cart">
   <h1 class="cfa-h1">Cart</h1>
-  {error && <p class="cfa-alert">{error}</p>}
-  {lines.length ? (
+  {!cart.length ? <div class="cfa-empty"><p>Your cart is empty.</p><a href="/shop" class="cfa-button">See all products</a></div>
+  : error ? <p class="cfa-alert" role="alert">We can't show your cart right now, but it's saved. Please try again in a minute.</p>
+  : (
     <>
-      <table class="cfa-table"><tbody>
-        {lines.map((l) => (
-          <tr>
-            <td>{l.name}{Object.entries(l.properties ?? {}).map(([k, v]) => <div class="cfa-price">{k}: {v}</div>)}</td>
-            <td>
-              <form method="post">
-                <input type="hidden" name="action" value="set" /><input type="hidden" name="line" value={lineKey(l)} />
-                <input class="cfa-qty" type="number" name="quantity" min="0" max="99" value={l.quantity} aria-label={`Quantity of ${l.name}`} />
-                <button class="cfa-button cfa-secondary" style="height:36px;padding:0 12px;margin-left:6px">Update</button>
-              </form>
-            </td>
-            <td style="text-align:right">{money(l.price * l.quantity, l.currency)}{per(l.recurring)}</td>
-          </tr>
-        ))}
-      </tbody></table>
-      <div class="cfa-row">
-        <p><strong>{money(total, lines[0]?.currency)}</strong> <span class="cfa-price">· shipping and tax at checkout{lines.some((l) => l.recurring) ? ". Subscriptions and their shipping renew until you cancel" : ""}</span></p>
-        <form method="post"><input type="hidden" name="action" value="checkout" /><button class="cfa-button">Checkout</button></form>
+      {problem && <p class="cfa-alert" role="alert">{problem}</p>}
+      {holding && <p class="cfa-notice">You started a checkout, and we're holding these for you for about {minutes} more.</p>}
+      {heldEarlier && <p class="cfa-notice">Some of this is held by a checkout you started earlier. <a href={open.url} class="cfa-link">Go back to that checkout</a>, or wait about {minutes} for it to be released.</p>}
+      <div class="cfa-cart">
+        <ul>
+          {lines.map((l) => {
+            const name = l.product?.name ?? "Unavailable item";
+            return (
+              <li class="cfa-line">
+                <ProductImage src={l.product?.images[0]} name={name} alt="" />
+                <div>
+                  <p class="cfa-title">{l.product ? <a href={productPath(l.product)} class="cfa-card">{name}</a> : name}</p>
+                  {l.variant && l.variant.name !== "Default" && <p class="cfa-small">{l.variant.name}</p>}
+                  {Object.entries(l.properties ?? {}).map(([k, v]) => <p class="cfa-small">{k}: {v}</p>)}
+                  {l.note && <p class="cfa-stock">{l.note}</p>}
+                </div>
+                <p class="cfa-price">{l.variant && <>{money(l.variant.price * l.quantity, currency)}{per(l.variant.recurring)}</>}</p>
+                <form method="post" action="/shop/cart" class="cfa-qty">
+                  <input type="hidden" name="action" value="set" /><input type="hidden" name="line" value={l.key} />
+                  {l.variant && (
+                    <div class="cfa-steps">
+                      <button name="quantity" value={l.quantity - 1} disabled={l.quantity <= 1} aria-label={`One less ${name}`}>−</button>
+                      <span>{l.quantity}</span>
+                      <button name="quantity" value={l.quantity + 1} disabled={l.quantity >= Math.min(99, l.variant.inventory.available ?? 99)} aria-label={`One more ${name}`}>+</button>
+                    </div>
+                  )}
+                  <button name="quantity" value="0" class="cfa-textbutton" aria-label={`Remove ${name}`}>Remove</button>
+                </form>
+              </li>
+            );
+          })}
+        </ul>
+        <div class="cfa-summary">
+          <p class="cfa-total"><span>Subtotal</span><span>{money(subtotal, currency)}</span></p>
+          <p class="cfa-small">Shipping and tax at checkout.{renews ? " Subscriptions and their shipping renew until you cancel." : ""}</p>
+          <form method="post" action="/shop/cart"><input type="hidden" name="action" value="checkout" /><button class="cfa-button" data-busy="Opening checkout…" disabled={blocked}>{holding ? "Back to checkout" : "Checkout"}</button></form>
+          {blocked && <p class="cfa-small">Fix the items marked in your cart first.</p>}
+        </div>
       </div>
     </>
-  ) : <p class="cfa-empty">Your cart is empty. <a href="/shop">Keep shopping</a></p>}
+  )}
 </Shop>
