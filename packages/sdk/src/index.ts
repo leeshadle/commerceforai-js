@@ -253,8 +253,11 @@ class Orders extends Resource {
   labels(id: string | number) {
     return this.client.request<List<Label>>("GET", `/v1/orders/${encodeURIComponent(String(id))}/labels`);
   }
-  /** Refund through Stripe. Omit `amount` for a full refund; `restock` returns items to inventory. */
-  refund(id: string | number, params: { amount?: number; restock?: boolean; reason?: "duplicate" | "fraudulent" | "requested_by_customer" } = {}) {
+  /**
+   * Refund through Stripe. Omit `amount` for a full refund. `restock: true` puts back every unit that isn't back in stock
+   * yet; a list (`[{ variant_id, quantity }]`) puts back just those. An order never puts back more than it sold.
+   */
+  refund(id: string | number, params: { amount?: number; restock?: boolean | { variant_id: string; quantity: number }[]; reason?: "duplicate" | "fraudulent" | "requested_by_customer" } = {}) {
     return this.client.request<Order>("POST", `/v1/orders/${encodeURIComponent(String(id))}/refund`, { body: params });
   }
 }

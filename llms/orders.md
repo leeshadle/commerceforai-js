@@ -6,7 +6,7 @@ Part of https://commerceforai.com/llms.txt (start there: setup, rules and the co
 
 - customers: list({ q?, sort?: "recent"|"spent"|"orders", page? }) → { email, name, orders, total_spent }; get(email) → totals, last address, order_history. Derived from paid orders by email.
 - reports: sales({ days? = 30 }) → totals (orders, gross, net, refunds, discounts, average_order, customers, returning_customers), change vs previous period, series, top_products. Simulated orders excluded.
-- orders: list({ status?: "pending_payment"|"paid"|"fulfilled"|"cancelled"|"refunded" | [...] }), get(idOrNumber), update(id, { note?, metadata? }), fulfill(id, { carrier?, tracking_number?, tracking_url? }), refund(id, { amount?, restock?, reason? })
+- orders: list({ status?: "pending_payment"|"paid"|"fulfilled"|"cancelled"|"refunded" | [...] }), get(idOrNumber), update(id, { note?, metadata? }), fulfill(id, { carrier?, tracking_number?, tracking_url? }), refund(id, { amount?, restock?, reason? }) (restock: true puts back every unit not back yet; [{ variant_id, quantity }] just those; never more than the order sold)
   - "paid" = ready to ship. Orders have a human-friendly `number` (1001, 1002, ...)
 - events: list({ after?, type?: "order.*" | "order.paid" | ..., limit? })
 - webhooks: create({ url, events? }), list(), remove(id), verify({ payload, headers, secret })

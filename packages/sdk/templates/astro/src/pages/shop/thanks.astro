@@ -11,7 +11,7 @@ const { data: order } = co?.order_id ? await commerce.orders.get(co.order_id) : 
 if (order) writeCart(Astro.cookies, []);
 ---
 <Shop title="Thank you">
-  <h1 class="cfa-h1">Thank you!</h1>
+  <h1 class="cfa-h1">{co ? "Thank you!" : "No recent order"}</h1>
   {order ? (
     <>
       <p class="cfa-muted">Order #{order.number} is confirmed{order.email ? `. A receipt is on its way to ${order.email}` : ""}.</p>
@@ -22,6 +22,8 @@ if (order) writeCart(Astro.cookies, []);
         <tr><td><strong>Total</strong></td><td style="text-align:right"><strong>{money(order.total, order.currency)}</strong></td></tr>
       </tbody></table>
     </>
+  ) : !co || co.status === "expired" ? (
+    <p class="cfa-muted">Paid already? Your confirmation is in your email.</p>
   ) : (
     <>
       <p class="cfa-notice">We're confirming your payment. This page refreshes in a moment.</p>

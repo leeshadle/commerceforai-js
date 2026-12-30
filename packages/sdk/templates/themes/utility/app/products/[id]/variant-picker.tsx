@@ -1,8 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { Variant } from "commerceforai";
 import { addToCart } from "@/lib/actions";
+
+const money = (v: Variant) => new Intl.NumberFormat("en-US", { style: "currency", currency: v.currency.toUpperCase() }).format(v.price / 100);
+const schedule = (r: Variant["recurring"]) => (!r ? "" : r.interval_count === 1 ? ` a ${r.interval}` : ` every ${r.interval_count} ${r.interval}s`);
 
 const SWATCH: Record<string, string> = {
   bone: "#e9e4d8", pine: "#2f4a3a", rust: "#a4532f", charcoal: "#38383a", sand: "#d8c3a0", white: "#f6f5f1",
@@ -10,8 +13,8 @@ const SWATCH: Record<string, string> = {
   black: "#111111",
 };
 
-// Colour as dots, other options (size) as tracked mono buttons; resolves to one variant id.
-export function VariantPicker({ variants }: { variants: Variant[] }) {
+// The price of the chosen variant, then colour as dots, other options (size) as tracked mono buttons; resolves to one variant id.
+export function VariantPicker({ variants, fields, children }: { variants: Variant[]; /** Text the customer must type */ fields: string[]; children?: ReactNode }) {
   const optionNames = Object.keys(variants[0]?.options ?? {});
   const values = (name: string) => [...new Set(variants.map((v) => v.options[name]))];
   const firstBuyable = variants.find((v) => available(v)) ?? variants[0];
@@ -22,7 +25,11 @@ export function VariantPicker({ variants }: { variants: Variant[] }) {
   );
   const buyable = !!variant && available(variant);
 
+  const shown = variant ?? firstBuyable;
   return (
+    <>
+    {shown ? <p className="mt-3 text-[17px] tracking-[0.08em] text-ink" aria-live="polite">{money(shown)} {shown.currency.toUpperCase()}{schedule(shown.recurring)}</p> : null}
+    {children}
     <form action={addToCart} className="mt-6 space-y-5">
       {optionNames.map((name) => (
         <fieldset key={name}>
@@ -58,12 +65,20 @@ export function VariantPicker({ variants }: { variants: Variant[] }) {
           </div>
         </fieldset>
       ))}
+      {fields.map((f) => (
+        <label key={f} className="label block text-[13px] normal-case tracking-[0.06em]">
+          {f}
+          <input name={`property:${f}`} maxLength={120} required className="mt-2 block h-11 w-full border border-line bg-transparent px-3 text-ink outline-none focus:border-ink" />
+        </label>
+      ))}
       <input type="hidden" name="variant_id" value={variant?.id ?? ""} />
       <input type="hidden" name="quantity" value="1" />
       <button className="btn btn-outline w-full" disabled={!buyable}>
         {buyable ? "Add to cart" : "Sold out"}
       </button>
+      {shown?.recurring ? <p className="text-[12px]">Renews automatically, with shipping, until you cancel.</p> : null}
     </form>
+    </>
   );
 }
 

@@ -26,7 +26,7 @@ export interface GuardrailConfig {
   allow: Set<string> | null;
 }
 
-export const VERSION = "0.1.14";
+export const VERSION = "0.1.15";
 
 const KEY_HELP = "Set COMMERCEFORAI_API_KEY in this MCP server's environment. For a free test store with a key and no sign-up, run `npx commerceforai init` (or POST https://api.commerceforai.com/sandbox/stores). Or connect to the hosted server instead: https://api.commerceforai.com/mcp (sign in with the store owner's account).";
 const NO_KEY = `No API key. ${KEY_HELP}`;
@@ -450,13 +450,14 @@ export function buildServer(commerce: Commerce, cfg: GuardrailConfig) {
   });
 
   tool("refund_order", {
-    description: `Refund an order through Stripe. Omit amount for the full remaining amount. This tool is limited to ${money(cfg.maxRefund)} per refund; a larger one is sent to the store owner to approve (then check get_approval). Set restock=true if the items came back sellable.`,
+    description: `Refund an order through Stripe. Omit amount for the full remaining amount. This tool is limited to ${money(cfg.maxRefund)} per refund; a larger one is sent to the store owner to approve (then check get_approval). Set restock=true if all the items came back sellable, or restock_items for only some of them.`,
     write: true,
     destructive: true,
     input: {
       order: z.string(),
       amount: z.number().int().positive().optional(),
       restock: z.boolean().optional(),
+      restock_items: z.array(z.object({ variant_id: z.string(), quantity: z.number().int().positive() })).optional().describe("Only these units go back in stock"),
       reason: z.enum(["duplicate", "fraudulent", "requested_by_customer"]).optional(),
     },
   }, async (a) => {
@@ -465,9 +466,9 @@ export function buildServer(commerce: Commerce, cfg: GuardrailConfig) {
     const amount = a.amount ?? o.data.total - o.data.refunded;
     if (amount > cfg.maxRefund) {
       const why = `Refunding ${money(amount, o.data.currency)} on order #${o.data.number} is over this agent's limit of ${money(cfg.maxRefund, o.data.currency)} (COMMERCEFORAI_MAX_REFUND).`;
-      return askOwner(why, amount, cfg.maxRefund, `/v1/orders/${o.data.id}/refund`, { amount, restock: a.restock, reason: a.reason });
+      return askOwner(why, amount, cfg.maxRefund, `/v1/orders/${o.data.id}/refund`, { amount, restock: a.restock_items ?? a.restock, reason: a.reason });
     }
-    return out(await commerce.orders.refund(o.data.id, { amount, restock: a.restock, reason: a.reason }));
+    return out(await commerce.orders.refund(o.data.id, { amount, restock: a.restock_items ?? a.restock, reason: a.reason }));
   });
 
   // ---------- shipping & returns ----------

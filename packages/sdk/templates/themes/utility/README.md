@@ -22,7 +22,7 @@ Without a key (e.g. after copying this folder by hand) it runs on demo products;
 | --- | --- |
 | `app/tokens.css` | **the theme**: colours, fonts, radii, spacing as `--t-*` variables |
 | `app/globals.css` | maps tokens into Tailwind `@theme` (`bg-surface`, `font-mono`, `px-gutter`...) + `.label`, `.btn` |
-| `lib/site.ts` | store name, announcement, hero and intro copy |
+| `lib/site.ts` | store name, announcement, hero, intro, home tiles, product notes, footer links (all placeholders: replace them) |
 | `lib/commerce.ts` | SDK client; falls back to `lib/demo.ts` with no API key |
 | `lib/actions.ts` | add to cart, change quantity, checkout (server actions) |
 | `app/page.tsx` | home: full-bleed hero, intro, 2-up featured, split category tiles |

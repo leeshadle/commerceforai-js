@@ -18,8 +18,8 @@ async function Thanks() {
   const { data: order } = co?.order_id ? await commerce.orders.get(co.order_id) : { data: null };
   return (
     <div>
-      <ClearCart />
-      <h1 className="cfa-h1">Thank you!</h1>
+      {order ? <ClearCart /> : null}
+      <h1 className="cfa-h1">{co ? "Thank you!" : "No recent order"}</h1>
       {order ? (
         <>
           <p className="cfa-muted">Order #{order.number} is confirmed{order.email ? `. A receipt is on its way to ${order.email}` : ""}.</p>
@@ -35,6 +35,9 @@ async function Thanks() {
             </tbody>
           </table>
         </>
+      ) : !co || co.status === "expired" ? (
+        // Opened directly, or the checkout was never paid: nothing to confirm, and the cart stays as it is.
+        <p className="cfa-muted">Paid already? Your confirmation is in your email, or <Link href="/shop/orders">find your order</Link>.</p>
       ) : (
         <>
           <p className="cfa-notice">We&apos;re confirming your payment. This page refreshes in a moment.</p>

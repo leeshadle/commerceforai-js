@@ -1,10 +1,10 @@
 import Link from "next/link";
 import type { Product } from "commerceforai";
-import { fromPrice, money } from "@/lib/commerce";
+import { fromPrice, money, per } from "@/lib/commerce";
 
 // Grey tile, centred product; one line underneath: bold sans name left, tracked mono price right.
 export function ProductCard({ product, sizes }: { product: Product; sizes?: string }) {
-  const { min, varies, currency } = fromPrice(product);
+  const { min, varies, currency, recurring } = fromPrice(product);
   return (
     <Link href={`/products/${product.id}`} className="group block">
       <div className="relative aspect-[3/4] overflow-hidden rounded-card bg-surface">
@@ -22,7 +22,7 @@ export function ProductCard({ product, sizes }: { product: Product; sizes?: stri
         <p className="font-display text-[15px] font-semibold leading-tight text-ink">{product.name}</p>
         <p className="label shrink-0 text-[12px] text-ink">
           {varies ? "From " : ""}
-          {money(min, currency)}
+          {money(min, currency)}{per(recurring)}
         </p>
       </div>
     </Link>

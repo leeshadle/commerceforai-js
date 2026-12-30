@@ -26,19 +26,16 @@ export default function Home() {
         <Featured />
       </Suspense>
 
-      {/* Two full-bleed tiles: a split "category" band. */}
-      <section className="mt-section grid md:grid-cols-2">
-        {[
-          { title: "Shirts", href: "/collection", tone: "#d8d4c8" },
-          { title: "Layers", href: "/collection", tone: "#4c5a50" },
-        ].map((t) => (
-          <Link key={t.title} href={t.href} className="group relative flex aspect-[4/3] items-end p-6" style={{ background: t.tone }}>
-            <span className={`label text-[14px] ${t.tone === "#4c5a50" ? "text-white" : "text-ink"} group-hover:underline underline-offset-4`}>
-              {t.title} →
-            </span>
-          </Link>
-        ))}
-      </section>
+      {/* Full-bleed category tiles, from lib/site.ts. */}
+      {site.tiles.length ? (
+        <section className="mt-section grid md:grid-cols-2">
+          {site.tiles.map((t) => (
+            <Link key={t.title} href={t.href} className="group relative flex aspect-[4/3] items-end p-6" style={{ background: t.tone }}>
+              <span className="label bg-white px-2 py-1 text-[14px] text-ink group-hover:underline underline-offset-4">{t.title} →</span>
+            </Link>
+          ))}
+        </section>
+      ) : null}
     </>
   );
 }

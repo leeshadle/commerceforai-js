@@ -67,7 +67,11 @@ export interface CatalogVariant {
   /** Public store page shape. */
   in_stock?: boolean;
 }
-export interface CatalogProduct { id: string; name: string; images?: string[]; variants: CatalogVariant[] }
+export interface CatalogProduct {
+  id: string; name: string; images?: string[]; variants: CatalogVariant[];
+  /** Text the customer must give (an engraving, a name). Store pages send this; from the API it's metadata.custom_fields. */
+  custom_fields?: string[]; metadata?: Record<string, unknown> | null;
+}
 
 /** How many can be bought (null = unlimited). */
 export function availableOf(v: CatalogVariant): number | null {

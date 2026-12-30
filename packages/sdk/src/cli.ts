@@ -529,8 +529,8 @@ async function testOrder(o: Record<string, string | boolean>) {
   };
   const quantity = Math.max(1, Number(o.quantity ?? 1) || 1);
   let ids = typeof o.variant === "string" ? o.variant.split(",").map((s) => s.trim()).filter(Boolean) : [];
+  const products = await call("GET", "/v1/products?limit=100");
   if (!ids.length) {
-    const products = await call("GET", "/v1/products?limit=100");
     for (const p of products.data ?? []) {
       if (p.active === false) continue;
       const v = (p.variants ?? []).find((v: any) => !v.recurring && (v.inventory?.available == null || v.inventory.available >= quantity));
@@ -539,7 +539,13 @@ async function testOrder(o: Record<string, string | boolean>) {
     }
     if (!ids.length) fail("This store has no in-stock products yet. Create one first, e.g. commerce.products.create({ name, price, inventory }), then run test-order again.");
   }
-  const sim = await call("POST", "/v1/simulate/order", { items: ids.map((variant_id) => ({ variant_id, quantity })), ...(o.fulfill ? { fulfill: true } : {}) });
+  // Products that need text from the customer (metadata.custom_fields) get sample text.
+  const sample = (variantId: string) => {
+    const p = (products.data ?? []).find((x: any) => (x.variants ?? []).some((v: any) => v.id === variantId));
+    const fields = String(p?.metadata?.custom_fields ?? "").split(",").map((f: string) => f.trim().slice(0, 40)).filter(Boolean).slice(0, 10);
+    return fields.length ? { properties: Object.fromEntries(fields.map((f: string) => [f, "Sample"])) } : {};
+  };
+  const sim = await call("POST", "/v1/simulate/order", { items: ids.map((variant_id) => ({ variant_id, quantity, ...sample(variant_id) })), ...(o.fulfill ? { fulfill: true } : {}) });
   // The API says what the user should know. Older ones don't, so work it out from go-live progress.
   const said = typeof sim.tell_user === "string" && sim.tell_user.trim() ? sim.tell_user : tellUser((await goLiveStatus(base, key)).data);
   const tell = said ? withKeyFile(said, keyFile(o)) : null;

@@ -9,6 +9,14 @@ export const commerce = new Commerce(key || "cfa_test_missing");
 export const money = (cents: number, currency = "usd") =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase() }).format(cents / 100);
 
+/** How often a subscription charges, to put after its price: " a month", " every 2 weeks". Empty for one-time items. */
+export const per = (r: { interval: string; interval_count: number } | null | undefined) =>
+  !r ? "" : r.interval_count === 1 ? ` a ${r.interval}` : ` every ${r.interval_count} ${r.interval}s`;
+
+/** Text the customer must type for this product (an engraving, a name): the product's metadata.custom_fields, "Pet name, Phone number". */
+export const customFields = (p: { metadata?: Record<string, unknown> | null }): string[] =>
+  String(p.metadata?.custom_fields ?? "").split(",").map((f) => f.trim().slice(0, 40)).filter(Boolean).slice(0, 10);
+
 /** The store's name and its customer account page ("My orders"), loaded once per server process. */
 let storeInfo: Promise<{ name: string; accountUrl: string | null }> | null = null;
 export function store() {
